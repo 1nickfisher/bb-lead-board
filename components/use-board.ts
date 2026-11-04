@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSdk } from "@get-bb/plugin-sdk/app";
-import { parseBoard, type Board } from "@/lib/board";
+import { parseBoard, parseNeedsFeed, withNeedsFeed, type Board } from "@/lib/board";
 import { POLL_INTERVAL_MS } from "@/lib/config";
 
 export interface BoardState {
@@ -21,7 +21,7 @@ function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-/** Polls board.json on the board host through bb's file API. */
+/** Polls board.json and the needs feed beside it on the board host through bb's file API. */
 export function useBoard(hostId: string, path: string): BoardState {
   const sdk = useSdk();
   const [board, setBoard] = useState<Board | null>(null);
@@ -34,18 +34,25 @@ export function useBoard(hostId: string, path: string): BoardState {
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
-    sdk.files
-      .read({ hostId, path, signal: controller.signal })
-      .then((file) => {
+    const needsPath = `${path.slice(0, path.lastIndexOf("/") + 1)}needs.json`;
+    Promise.all([
+      sdk.files.read({ hostId, path, signal: controller.signal }),
+      sdk.files.read({ hostId, path: needsPath, signal: controller.signal }),
+    ])
+      .then(([file, needsFile]) => {
         if (controller.signal.aborted) return;
-        if (file.sha256 !== lastSha.current) {
+        const sha = `${file.sha256}:${needsFile.sha256}`;
+        if (sha !== lastSha.current) {
           const parsed = parseBoard(decode(file.content, file.contentEncoding));
-          if (parsed.ok) {
-            lastSha.current = file.sha256;
-            setBoard(parsed.board);
-            setError(null);
-          } else {
+          const needs = parseNeedsFeed(decode(needsFile.content, needsFile.contentEncoding));
+          if (!parsed.ok) {
             setError(parsed.error);
+          } else if (!needs.ok) {
+            setError(needs.error);
+          } else {
+            lastSha.current = sha;
+            setBoard(withNeedsFeed(parsed.board, needs.ids));
+            setError(null);
           }
         } else {
           setError(null);

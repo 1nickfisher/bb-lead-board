@@ -7,6 +7,8 @@ import fixtureV2 from "../fixtures/board-v2.json";
 import { installFakeAudio, type FakeAudio } from "./fake-audio";
 import { resetSentStores } from "./sent-store";
 import { MUTE_KEY, resetSoundStore } from "./sound";
+import { HIGHLIGHT_MS } from "./use-new-decisions";
+import { fakeFiles } from "../lib/needs-feed-fixture";
 
 const SETTINGS = { boardHostId: "host_board1", boardPath: "/test/board.json", leadThreadId: "thr_lead1" };
 const CHECKED = Date.parse(fixtureV2.checkedAt);
@@ -20,7 +22,7 @@ function fixture(): BoardJson {
 /** A fake board host: `host.content` is what the next files.read returns. */
 function fakeSdk(board: unknown) {
   const host = { content: JSON.stringify(board) };
-  const read = vi.fn(async () => ({
+  const read = vi.fn(async (_args: { path: string }) => ({
     path: SETTINGS.boardPath,
     content: host.content,
     contentEncoding: "utf8" as const,
@@ -28,7 +30,7 @@ function fakeSdk(board: unknown) {
     sizeBytes: host.content.length,
   }));
   const send = vi.fn(async (_args: unknown) => ({ ok: true as const, delivery: "sent" as const }));
-  return { host, read, send, sdk: { files: { read }, threads: { send } } as unknown as RenderSlotOptions["sdk"] };
+  return { host, read, send, sdk: { files: fakeFiles(read, () => host.content), threads: { send } } as unknown as RenderSlotOptions["sdk"] };
 }
 
 type Slot = Awaited<ReturnType<typeof renderPanel>>["slot"];
@@ -180,7 +182,9 @@ describe("home page (schema 2)", () => {
 
   it("shows the launch gauge with counts, blocked gates first, and opens a gate's link", async () => {
     const { slot } = await renderPanel();
-    const launch = within(slot.getByRole("region", { name: "Launch: Demo clinic launch" }));
+    const region = slot.getByRole("region", { name: "Launch: Demo clinic launch" });
+    fireEvent.click(region.querySelector("summary.lb-launch-row")!);
+    const launch = within(region.querySelector(".lb-launch-body") as HTMLElement);
     expect(launch.getByRole("img", { name: "4 done, 2 in progress, 1 blocked, 1 not started of 8 gates" })).toBeTruthy();
     const legend = within(launch.getByRole("list", { name: "Gate status" }));
     expect(legend.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
@@ -362,6 +366,39 @@ describe("new-decision sound (TYP-1869)", () => {
     expect(slot.getAllByTestId("new-badge")).toHaveLength(2);
   });
 
+  it("drops the new badge and highlight once the highlight duration passes", async () => {
+    const { slot, host, read } = await renderPanel();
+    await arm();
+    host.content = JSON.stringify(withDecision(fixture(), "new-1"));
+    // Fake the timers only for the poll that brings the card, so the expiry
+    // timer the hook starts runs on the fake clock.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(slot.getByRole("button", { name: "Refresh the board" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(slot.getAllByTestId("new-badge")).toHaveLength(1);
+      expect(audio.chimes()).toBe(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HIGHLIGHT_MS - 1);
+      });
+      expect(slot.getAllByTestId("new-badge")).toHaveLength(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(slot.queryByTestId("new-badge")).toBeNull();
+      const card = slot.getByText("Decision new-1").closest("article")!;
+      expect(card.classList.contains("lb-card-new")).toBe(false);
+      expect(audio.chimes()).toBe(1);
+    } finally {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    }
+    expect(read).toHaveBeenCalled();
+  });
+
   it("stays silent when a poll repeats the same decisions", async () => {
     const { slot, host, read } = await renderPanel();
     await arm();
@@ -452,5 +489,44 @@ describe("force refresh (TYP-1869)", () => {
     fireEvent.click(slot.getByTestId("refresh-board"));
     expect((await slot.findByTestId("refresh-error")).textContent).toContain("server unavailable");
     expect(slot.getByText("Rotate the demo tokens")).toBeTruthy();
+  });
+});
+
+describe("launch disclosure", () => {
+  const KEY = "lead-board:launch-open:demo-launch";
+  const region = (slot: Slot) => slot.getByRole("region", { name: "Launch: Demo clinic launch" });
+  const details = (slot: Slot) => region(slot).querySelector("details.lb-launch-disclose") as HTMLDetailsElement;
+  const row = (slot: Slot) => region(slot).querySelector("summary.lb-launch-row") as HTMLElement;
+
+  it("is collapsed by default to one row with the done count and bar", async () => {
+    const { slot } = await renderPanel();
+    expect(details(slot).open).toBe(false);
+    expect(row(slot).querySelector(".lb-launch-count")!.textContent).toBe("4 of 8 done");
+    expect(within(row(slot)).getByRole("img", { name: "4 done, 2 in progress, 1 blocked, 1 not started of 8 gates" })).toBeTruthy();
+  });
+
+  it("expands and collapses from the row", async () => {
+    const { slot } = await renderPanel();
+    fireEvent.click(row(slot));
+    await waitFor(() => expect(details(slot).open).toBe(true));
+    expect(localStorage.getItem(KEY)).toBe("1");
+    fireEvent.click(row(slot));
+    await waitFor(() => expect(details(slot).open).toBe(false));
+    expect(localStorage.getItem(KEY)).toBe("0");
+  });
+
+  it("keeps the open state across a remount", async () => {
+    const first = await renderPanel();
+    fireEvent.click(row(first.slot));
+    await waitFor(() => expect(details(first.slot).open).toBe(true));
+    cleanup();
+    const again = await renderPanel();
+    expect(details(again.slot).open).toBe(true);
+  });
+
+  it("falls back to closed for a bad stored value", async () => {
+    localStorage.setItem(KEY, "yes please");
+    const { slot } = await renderPanel();
+    expect(details(slot).open).toBe(false);
   });
 });

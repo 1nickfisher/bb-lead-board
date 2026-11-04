@@ -7,6 +7,7 @@ import fixtureBoard from "./fixtures/board.json";
 import { useBoard } from "./components/use-board";
 import { resetSentStores } from "./components/sent-store";
 import { BOARD_LIMITS, canSend, clip, parseBoard } from "./lib/board";
+import { fakeFiles, listedNeedsFeed } from "./lib/needs-feed-fixture";
 
 const TEST_HOST_ID = "host_test1";
 const TEST_BOARD_PATH = "/test/board.json";
@@ -24,8 +25,8 @@ function fixture(): BoardJson {
 
 /** A fake board host: `content` is what the next files.read returns. */
 function boardHost(initial: unknown) {
-  const host = { content: JSON.stringify(initial) };
-  const read = vi.fn(async () => ({
+  const host = { content: JSON.stringify(initial), needs: null as string | null };
+  const read = vi.fn(async (_args: { path: string }) => ({
     path: TEST_BOARD_PATH,
     content: host.content,
     contentEncoding: "utf8" as const,
@@ -34,7 +35,7 @@ function boardHost(initial: unknown) {
   }));
   const send = vi.fn(async (_args: unknown) => ({ ok: true as const, delivery: "sent" as const }));
   const transcribeVoice = vi.fn(async (_args: { file: Blob }) => ({ text: "" }));
-  return { host, read, send, transcribeVoice };
+  return { host, read, files: fakeFiles(read, () => host.content, () => host.needs), send, transcribeVoice };
 }
 
 function deferred<T>() {
@@ -59,7 +60,7 @@ async function renderBoard(board: unknown, options: Partial<RenderSlotOptions> =
       ...options,
       settings: { ...TEST_SETTINGS, ...options.settings },
       sdk: {
-        files: { read: fake.read },
+        files: fake.files,
         threads: { send: fake.send },
         system: { transcribeVoice: fake.transcribeVoice },
       } as unknown as RenderSlotOptions["sdk"],
@@ -86,6 +87,30 @@ describe("lead board panel", () => {
     const app = await loadPluginApp(() => import("./app"));
     expect(app.threadPanelActions.map((action) => action.title)).toEqual(["Lead board"]);
     expect(app.navPanels.map((panel) => panel.path)).toEqual(["board"]);
+  });
+
+  it("shows only the cards the needs feed lists: a held, expired or lead-owned card stays hidden", async () => {
+    const board = fixture();
+    const decisions = board.decisions as Record<string, unknown>[];
+    const [shown, hidden] = decisions.map((d) => `board:${String(d.id)}`);
+    const titles = decisions.map((d) => String(d.title));
+    const fake = boardHost(board);
+    fake.host.needs = JSON.stringify({ items: [{ id: shown }] });
+    const app = await loadPluginApp(() => import("./app"));
+    const slot = renderSlot(
+      app.threadPanelActions[0]!,
+      { threadId: TEST_LEAD_THREAD_ID, params: null },
+      {
+        settings: TEST_SETTINGS,
+        sdk: { files: fake.files, threads: { send: fake.send }, system: { transcribeVoice: fake.transcribeVoice } } as unknown as RenderSlotOptions["sdk"],
+      },
+    );
+    await slot.findByText(titles[0]!);
+    expect(slot.queryByText(titles[1]!)).toBeNull();
+    // The hold ends: the feed lists it again and the card returns on the next poll.
+    fake.host.needs = JSON.stringify({ items: [{ id: shown }, { id: hidden }] });
+    fireEvent.click(slot.getByRole("button", { name: /refresh/i }));
+    await slot.findByText(titles[1]!);
   });
 
   it("renders the fixture board from the board host", async () => {
@@ -390,7 +415,7 @@ describe("sent state shared by every panel in the window (review reproduction 1)
     const app = await loadPluginApp(() => import("./app"));
     const fake = boardHost(board);
     const sdk = {
-      files: { read: fake.read },
+      files: fake.files,
       threads: { send: fake.send },
       system: { transcribeVoice: fake.transcribeVoice },
     } as unknown as RenderSlotOptions["sdk"];
@@ -717,7 +742,7 @@ describe("unconfigured panel", () => {
       {
         settings,
         sdk: {
-          files: { read: fake.read },
+          files: fake.files,
           threads: { send: fake.send },
           system: { transcribeVoice: fake.transcribeVoice },
         } as unknown as RenderSlotOptions["sdk"],
@@ -757,8 +782,9 @@ describe("useBoard", () => {
     const reads: string[] = [];
     const read = vi.fn((args: { path: string }) => {
       reads.push(args.path);
-      if (args.path !== "/a/board.json") return new Promise<never>(() => {});
-      return Promise.resolve({ path: args.path, content: FIXTURE, contentEncoding: "utf8", sha256: "a", sizeBytes: 1 });
+      if (!args.path.startsWith("/a/")) return new Promise<never>(() => {});
+      const content = args.path.endsWith("/needs.json") ? listedNeedsFeed(FIXTURE) : FIXTURE;
+      return Promise.resolve({ path: args.path, content, contentEncoding: "utf8", sha256: "a", sizeBytes: 1 });
     });
     const slot = renderSlot({ component: Probe }, { path: "/a/board.json" }, {
       sdk: { files: { read } } as unknown as RenderSlotOptions["sdk"],
@@ -766,7 +792,7 @@ describe("useBoard", () => {
     await slot.findByText("board 2026-10-19T12:00:00.000Z");
     slot.lifecycle.rerender(<Probe path="/b/board.json" />);
     await slot.findByText("no board");
-    expect(reads).toEqual(["/a/board.json", "/b/board.json"]);
+    expect(reads).toEqual(["/a/board.json", "/a/needs.json", "/b/board.json", "/b/needs.json"]);
   });
 });
 

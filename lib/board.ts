@@ -111,6 +111,8 @@ const decisionSchema = z.object({
   invalidReason: z.unknown().optional().transform((value) => (typeof value === "string" ? value : null)),
   // Schema 2: labelled links (https:, thread:, file:, repo:); see lib/links.ts.
   links: lenientArray(z.object({ label: text(), href: text() }), BOARD_LIMITS.maxLinks),
+  // A decision migrated from an old needs ask is keyed by this ref in the needs feed.
+  needs: z.object({ ref: z.string() }).optional().catch(undefined),
 });
 
 type ParsedDecision = z.infer<typeof decisionSchema> & { unreadable?: true };
@@ -281,6 +283,34 @@ export type RecentEvent = z.output<typeof recentSchema>;
 export type Launch = z.output<typeof launchSchema>;
 export type Gate = Launch["gates"][number];
 export type BoardLink = Decision["links"][number];
+
+/**
+ * The needs feed (needs.json beside board.json): the factory's own list of what waits on Nick. Owner, expiry,
+ * holds and closed cards are decided there once (`needs show --text` prints it); the panel never re-derives them.
+ */
+const needsFeedSchema = z.object({ items: z.array(z.object({ id: z.string() })) });
+
+export type NeedsFeedParse = { ok: true; ids: ReadonlySet<string> } | { ok: false; error: string };
+
+export function parseNeedsFeed(content: string): NeedsFeedParse {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(content);
+  } catch {
+    return { ok: false, error: "needs.json is not valid JSON." };
+  }
+  const parsed = needsFeedSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "needs.json has no items list." };
+  return { ok: true, ids: new Set(parsed.data.items.map((item) => item.id)) };
+}
+
+/** The board as `needs show --text` lists it: only decisions still on Nick's list in the needs feed. */
+export function withNeedsFeed(board: Board, ids: ReadonlySet<string>): Board {
+  return { ...board, decisions: board.decisions.filter((decision) =>
+      // The id the needs feed gives it (automations/needs.py): lead:<ref> for migrated asks, else board:<id>.
+      ids.has(decision.needs ? `lead:${decision.needs.ref}` : `board:${decision.id}`),
+    ) };
+}
 
 export type ParseResult = { ok: true; board: Board } | { ok: false; error: string };
 

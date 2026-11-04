@@ -7,6 +7,8 @@ import fixtureV2 from "../fixtures/board-v2.json";
 import { resetSentStores } from "./sent-store";
 
 const SETTINGS = { boardHostId: "host_board1", boardPath: "/test/board.json", leadThreadId: "thr_lead1" };
+import { fakeFiles } from "../lib/needs-feed-fixture";
+
 const CHECKED = Date.parse(fixtureV2.checkedAt);
 
 type Rpc = NonNullable<RenderSlotOptions["rpc"]>;
@@ -30,7 +32,7 @@ async function renderPanel({ voice = false, rpc = {} as Rpc, transcribe = "" } =
       settings: { ...SETTINGS, voice },
       rpc,
       sdk: {
-        files: { read },
+        files: fakeFiles(read, () => host.content),
         threads: { send },
         system: { transcribeVoice },
       } as unknown as RenderSlotOptions["sdk"],
