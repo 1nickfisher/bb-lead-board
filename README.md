@@ -148,6 +148,22 @@ with the lead by polling it every 20 seconds.
 These four come from a standalone harness with stand-in theme tokens, so
 bb's own button and icon styles are missing from them.
 
+## Loops (v1, read-only)
+
+The sidebar page also has **Loops** (`loops`, and its 7-day review at `loops/review`), opened from the
+Loops stat on Home (paused plus failing loops).
+
+- **Data:** `loops.json`, which `factory loops snapshot` writes every 5 minutes beside `board.json`. The page reads it
+  from the board path's directory, the same way it finds `needs.json`, through the same file API. A read error keeps
+  the last good snapshot, and a file older than its own `staleAfterSeconds` shows a stale banner. Unknown loops are
+  never counted as healthy. `fixtures/loops.json` is synthetic sample data.
+- **Phrases:** Resume sends `loops: resume <id>` and Fix sends `loops: fix <id>` to the lead thread, as you, the same
+  way board options do. The row says "Sent: waiting for the lead" until the loop's state changes. Unknown rows have no
+  button.
+- **Read-only:** the plugin never pauses, resumes or runs anything, and adds no host call, endpoint or setting. The
+  lead acts on the phrase. **Looks good** on the review page is stored in this browser only (keyed by loop and the
+  window's last day) and writes nothing to the server.
+
 ## Settings
 
 `bb plugin config lead-board` shows them; the three required settings have no

@@ -6,6 +6,7 @@ import {
   doneToday,
   filterRecent,
   losAngelesDay,
+  loopsFromLocation,
   projectFromLocation,
   projectName,
   projectSlice,
@@ -232,5 +233,15 @@ describe("projectFromLocation", () => {
     expect(projectFromLocation("", "?project=")).toBeNull();
     expect(projectFromLocation("project/a/b", "")).toBeNull();
     expect(projectFromLocation("", "?project=%3Cscript%3E")).toBeNull();
+  });
+});
+
+describe("loopsFromLocation", () => {
+  it("reads the Loops page and its review sub-path, and nothing else", () => {
+    expect(loopsFromLocation("loops")).toBe("loops");
+    expect(loopsFromLocation("loops/review")).toBe("review");
+    expect(loopsFromLocation("")).toBeNull();
+    expect(loopsFromLocation("project/loops")).toBeNull();
+    expect(loopsFromLocation("loops/review/x")).toBeNull();
   });
 });

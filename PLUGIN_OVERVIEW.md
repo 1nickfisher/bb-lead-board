@@ -3,18 +3,23 @@ board beside the lead thread, so you stop scrolling for decisions.
 
 ## What you get
 
-- A home page with links to each project, today's numbers (merged,
-  released, reviews, workers running, waiting on you) and a progress gauge
-  for each launch.
-- **Needs you now:** each decision with its context, its age, its links, one
-  button per option, the lead's recommendation starred with a one-line
-  reason, and an Explain button.
-- **Recent** activity with sort options and a project filter, and a
-  done-today strip.
+- **An open, calm workspace stage:** Empty when nothing needs you ("All clear"),
+  so dashboard telemetry stays out of the way until you ask for it.
+- **Single-card decision deck:** One waiting decision in focus at a time
+  (production/security first, then oldest) with a quiet pager (`Previous`,
+  `Put aside`, `Next`), `← / →` navigation, and `⌘1`–`⌘9` option shortcuts
+  (production, security, money and unrecognised risks still require confirmation).
+- **Floating Lead composer:** A compact bottom prompt pill to message the lead
+  directly without opening the full chat stream.
+- **Tucked bottom corner micro-strips:**
+  - Bottom-left **Activity** strip (`Done today · N · Recent`): opens a
+    dismissible drawer with done-today items and sortable/filterable recent
+    activity (with inline Reply on every row).
+  - Bottom-right **Workspace** strip (`Projects · running · waiting · ⌘B`):
+    opens a dismissible drawer with project chips, today's stats, launch gauges,
+    in-flight/coming-up lists, and Loops attention count.
 - **Reply** on every card and activity row: type or dictate, edit, then send
   it as your own message, with a reference to the card.
-- A view per project: its decisions, launch gates, work in flight, coming-up
-  items and activity.
 - "checked N min ago · last change M min ago", and a warning only when the
   feed has not checked the board for over 10 minutes.
 

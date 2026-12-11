@@ -56,21 +56,32 @@ function Count({ value }: { value: number | null }) {
 
 /* ---------- Stats ---------- */
 
-function StatsStrip({ items }: { items: { label: string; value: number | null }[] }) {
+function StatsStrip({ items }: { items: { label: string; value: number | null; onOpen?: () => void }[] }) {
   return (
     <section
       aria-label="Today"
       className="lb-stats"
       style={{ "--lb-stat-count": items.length } as CSSProperties}
     >
-      {items.map((item) => (
-        <div key={item.label} className="lb-stat">
-          <span className="lb-stat-value">
-            <Count value={item.value} />
-          </span>
-          <span className="lb-stat-label">{item.label}</span>
-        </div>
-      ))}
+      {items.map((item) => {
+        const body = (
+          <>
+            <span className="lb-stat-value">
+              <Count value={item.value} />
+            </span>
+            <span className="lb-stat-label">{item.label}</span>
+          </>
+        );
+        return item.onOpen ? (
+          <button key={item.label} type="button" className="lb-stat lb-stat-link" onClick={item.onOpen}>
+            {body}
+          </button>
+        ) : (
+          <div key={item.label} className="lb-stat">
+            {body}
+          </div>
+        );
+      })}
     </section>
   );
 }
@@ -498,6 +509,139 @@ function Launches({ board, launches }: { board: Board; launches: Board["launches
   );
 }
 
+/* ---------- Open-stage drawer bodies ---------- */
+
+export function OverviewDrawerBody({
+  board,
+  projectId,
+  now,
+  onOpenProject,
+  onHome,
+  loops,
+  onOpenLeadThread,
+}: {
+  board: Board;
+  projectId: string | null;
+  now: number;
+  onOpenProject(id: string): void;
+  onHome(): void;
+  loops?: { attention: number | null; onOpen(): void };
+  onOpenLeadThread(): void;
+}) {
+  if (projectId !== null) {
+    const slice = projectSlice(board, projectId);
+    const project = slice.project;
+    const name = project?.name ?? projectId;
+    return (
+      <div className="lb">
+        <div className="lb-proj-top">
+          <button type="button" className="lb-back" onClick={onHome}>
+            <Glyph name="back" />
+            All projects
+          </button>
+          <h4 className="lb-proj-name">
+            <BoardLink href={project?.link ?? null}>{clip(name, BOARD_LIMITS.project.name)}</BoardLink>
+          </h4>
+          {project === null ? <p className="lb-muted">The board does not list this project.</p> : null}
+        </div>
+        <StatsStrip
+          items={[
+            { label: "Waiting on you", value: slice.decisions.length },
+            { label: "In flight", value: slice.inFlight.length },
+            { label: "Merged today", value: slice.stats?.prsMerged ?? project?.mergedToday ?? null },
+            { label: "Released today", value: slice.stats?.releases ?? null },
+          ]}
+        />
+        <Launches board={board} launches={slice.launches} />
+        {slice.inFlight.length > 0 ? (
+          <Plain title="In flight">
+            <div className="lb-panel">
+              <InFlightItems items={slice.inFlight} />
+            </div>
+          </Plain>
+        ) : null}
+        {slice.comingUp.length > 0 ? (
+          <Plain title="Coming up">
+            <ul className="lb-panel lb-plain">
+              {slice.comingUp.map((item, index) => (
+                <li key={index}>
+                  {clip(item.title, BOARD_LIMITS.comingUp.title)}
+                  {item.after ? <span className="lb-muted"> · after {clip(item.after, BOARD_LIMITS.comingUp.after)}</span> : null}
+                  {item.eta ? <span className="lb-muted"> · {clip(item.eta, BOARD_LIMITS.comingUp.eta)}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </Plain>
+        ) : null}
+        <p className="lb-note">
+          Tapping a button sends its exact phrase to the lead thread as you, so it counts like typing it. The lead still
+          reads production approvals back to you before acting.{" "}
+          <button type="button" className="lb-linkbtn" onClick={onOpenLeadThread}>
+            Open the lead thread
+          </button>
+        </p>
+      </div>
+    );
+  }
+
+  const stats = board.stats;
+  return (
+    <div className="lb">
+      {board.projects.length > 0 ? <ProjectChips board={board} now={now} onOpen={onOpenProject} /> : null}
+      {stats ? (
+        <StatsStrip
+          items={[
+            { label: "Waiting on you", value: stats.waitingOnNick },
+            { label: "Merged today", value: stats.prsMerged },
+            { label: "Released today", value: stats.releases },
+            { label: "Reviews", value: stats.reviewsDone },
+            { label: "Workers running", value: stats.workersRunning },
+            ...(loops ? [{ label: "Loops paused or failing", value: loops.attention, onOpen: loops.onOpen }] : []),
+          ]}
+        />
+      ) : null}
+      <Launches board={board} launches={board.launches} />
+      {board.schema !== 2 ? (
+        <>
+          <ComingUpSection items={board.comingUp} board={board} />
+          <InFlightSection groups={board.inFlight} board={board} />
+        </>
+      ) : null}
+      <p className="lb-note">
+        Tapping a button sends its exact phrase to the lead thread as you, so it counts like typing it. The lead still
+        reads production approvals back to you before acting.{" "}
+        <button type="button" className="lb-linkbtn" onClick={onOpenLeadThread}>
+          Open the lead thread
+        </button>
+      </p>
+    </div>
+  );
+}
+
+export function ActivityDrawerBody({
+  board,
+  projectId,
+  now,
+  handlers,
+}: {
+  board: Board;
+  projectId: string | null;
+  now: number;
+  handlers: DecisionHandlers;
+}) {
+  const slice = projectId ? projectSlice(board, projectId) : null;
+  const events = slice ? slice.recent : board.recent;
+  return (
+    <div className="lb">
+      {/* Done items name no project, so the board-wide completions show only outside a project (TYP-9146). */}
+      {slice ? null : <DoneStrip items={doneToday(board, now)} />}
+      {board.schema === 2 || events.length > 0 ? (
+        <RecentFeed board={board} events={events} now={now} projectFilter={projectId === null} handlers={handlers} />
+      ) : null}
+    </div>
+  );
+}
+
 /* ---------- Pages ---------- */
 
 export function HomeView({
@@ -505,11 +649,14 @@ export function HomeView({
   now,
   handlers,
   onOpenProject,
+  loops,
 }: {
   board: Board;
   now: number;
   handlers: DecisionHandlers;
   onOpenProject(id: string): void;
+  /** Paused plus failing loops (null: not read yet), and the link to the Loops page. Absent in the side panel. */
+  loops?: { attention: number | null; onOpen(): void };
 }) {
   const stats = board.stats;
   return (
@@ -523,6 +670,7 @@ export function HomeView({
             { label: "Released today", value: stats.releases },
             { label: "Reviews", value: stats.reviewsDone },
             { label: "Workers running", value: stats.workersRunning },
+            ...(loops ? [{ label: "Loops paused or failing", value: loops.attention, onOpen: loops.onOpen }] : []),
           ]}
         />
       ) : null}

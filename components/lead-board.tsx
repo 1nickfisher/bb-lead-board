@@ -3,7 +3,6 @@ import { toast } from "sonner";
 import {
   useBbNavigate,
   useRpc,
-  useSdk,
   useSettings,
   type PluginNavPanelProps,
   type PluginThreadPanelProps,
@@ -30,15 +29,24 @@ import {
 } from "@/lib/board";
 import { isReady, notConfiguredMessage, resolveConfig, type ReadyConfig } from "@/lib/config";
 import { freshness } from "@/lib/freshness";
-import { projectFromLocation } from "@/lib/views";
+import { loopsFromLocation, projectFromLocation, projectName, projectSlice } from "@/lib/views";
 import type { serverContract } from "@/lib/voice-contract";
 import { BoardHostContext } from "./board-link";
+import { DecisionDeck } from "./decision-deck";
 import { Glyph } from "./glyphs";
-import { HomeView, ProjectSwitcher, ProjectView, type DecisionHandlers } from "./sections";
+import {
+  ActivityDrawerBody,
+  OverviewDrawerBody,
+  type DecisionHandlers,
+} from "./sections";
+import { ownsShortcut, registerBoard } from "./shortcut-owner";
+import { CornerBar, LeadComposer, StageDrawer, type DrawerKind } from "./stage-chrome";
 import { useSound } from "./sound";
-import { useBoard, useNow } from "./use-board";
+import { attentionCount } from "@/lib/loops";
+import { LoopsPage } from "./loops";
+import { useBoard, useLoops, useNow } from "./use-board";
 import { useNewDecisions } from "./use-new-decisions";
-import { useSentMarks } from "./use-sent";
+import { useSendText, useSentMarks } from "./use-sent";
 import { IconButton, SpeakerProvider, VoiceButtons, VoiceNote, VoicePicker } from "./voice";
 import "./lead-board.css";
 
@@ -60,6 +68,9 @@ interface PendingChoice {
 export interface ViewControl {
   project: string | null;
   setProject(id: string | null): void;
+  /** The Loops page (`loops`) or its 7-day review (`review`); null on the board. */
+  loops: "loops" | "review" | null;
+  setLoops(view: "loops" | "review" | null): void;
 }
 
 /** The side panel keeps its view in memory; the sidebar page keeps it in the URL. */
@@ -90,6 +101,7 @@ export function LeadBoard({ view }: Partial<PluginThreadPanelProps> & { view?: V
       </div>
     );
   }
+  if (view?.loops) return <LoopsPage config={config} screen={view.loops} onNavigate={view.setLoops} />;
   return <LoadedBoard config={config} view={view} />;
 }
 
@@ -105,19 +117,57 @@ function liveChoice(board: Board | null, choice: PendingChoice | null): PendingC
 }
 
 function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl }) {
-  const sdk = useSdk();
   const [localProject, setLocalProject] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const project = view ? view.project : localProject;
   const setProject = view ? view.setProject : setLocalProject;
   const navigate = useBbNavigate();
   const { board, error, loading, refresh } = useBoard(config.hostId, config.path);
+  const loops = useLoops(config.hostId, config.path, view !== undefined);
   const forced = useForceRefresh(refresh);
   const now = useNow();
   const sent = useSentMarks(board);
   const highlighted = useNewDecisions(board);
   const [pending, setPending] = useState<PendingChoice | null>(null);
+  const [drawer, setDrawer] = useState<DrawerKind>(null);
   const confirmable = liveChoice(board, pending);
+  const loaded = board !== null;
+  // A drawer shows only over a loaded board, so only then is anything behind it inert.
+  const drawerShown = loaded && drawer !== null;
+  // This board's claim on window shortcuts: only the board a key press starts in acts on it (shortcut-owner).
+  const shortcutOwner = useRef(Symbol("lead-board")).current;
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => registerBoard(shortcutOwner, root.current!), [shortcutOwner]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!loaded || !ownsShortcut(shortcutOwner, event)) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setDrawer((current) => (current === "overview" ? null : "overview"));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [shortcutOwner, loaded]);
+
+  const toggleDrawer = useCallback((kind: Exclude<DrawerKind, null>) => {
+    setDrawer((current) => (current === kind ? null : kind));
+  }, []);
+
+  const openProject = useCallback(
+    (id: string) => {
+      setProject(id);
+      setDrawer(null);
+    },
+    [setProject],
+  );
+
+  const goHome = useCallback(() => {
+    setProject(null);
+    setDrawer(null);
+  }, [setProject]);
 
   useEffect(() => {
     if (pending !== null && confirmable === null) {
@@ -126,16 +176,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
     }
   }, [pending, confirmable]);
 
-  const sendText = useCallback(
-    async (text: string) => {
-      await sdk.threads.send({
-        threadId: config.leadThreadId,
-        mode: "queue-if-active",
-        input: [{ type: "text", text, mentions: [] }],
-      });
-    },
-    [sdk, config.leadThreadId],
-  );
+  const sendText = useSendText(config.leadThreadId);
 
   const send = useCallback(
     async ({ decision, option }: PendingChoice) => {
@@ -183,12 +224,40 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
     highlighted,
   };
   const fresh = board ? freshness(board, now) : null;
+  const activeSlice = board && project !== null ? projectSlice(board, project) : null;
+  const activeProjectTitle = activeSlice ? (activeSlice.project?.name ?? project) : null;
+  const visibleDecisions = activeSlice ? activeSlice.decisions : (board?.decisions ?? []);
+  const loopsAttention = view ? (loops.value ? attentionCount(loops.value) : null) : undefined;
+  const loopsControl = view
+    ? {
+        attention: loopsAttention ?? null,
+        onOpen: () => {
+          setDrawer(null);
+          view.setLoops("loops");
+        },
+      }
+    : undefined;
 
   const content = (
     <BoardHostContext.Provider value={config.hostId}>
-    <div className="lb lb-root">
-      <header className="lb-hdr">
-        <h2>Lead board</h2>
+    <div
+      ref={root}
+      className="lb lb-root lb-stage-shell"
+      // Focusable, so a click anywhere in the board puts keyboard focus (and so its shortcuts) inside it.
+      tabIndex={-1}
+    >
+      {/* Behind an open drawer every control is inert, so keyboard focus cannot reach Send or a decision. */}
+      <div className="lb-stage-behind" inert={drawerShown}>
+      <header className="lb-hdr lb-stage-hdr">
+        <div className="lb-stage-title">
+          <h2>Lead board</h2>
+          {project !== null && activeProjectTitle ? (
+            <button type="button" className="lb-back lb-stage-crumb" onClick={goHome}>
+              <Glyph name="back" />
+              All projects · {clip(activeProjectTitle, BOARD_LIMITS.project.name)}
+            </button>
+          ) : null}
+        </div>
         <div className="lb-hdr-side">
           <span className="lb-muted" data-testid="freshness">{fresh ? fresh.label : loading ? "loading…" : ""}</span>
           <span className="lb-hdr-btns">
@@ -226,32 +295,81 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
 
       {board && fresh?.stale ? <StaleBanner board={board} minutes={fresh.staleMinutes} /> : null}
 
-      {board && !view ? <ProjectSwitcher board={board} project={project} onChange={setProject} /> : null}
-
       {config.voice ? <VoicePicker /> : null}
       {note !== null ? (
         <VoiceNote text={note} onChange={setNote} onDiscard={() => setNote(null)} onSend={sendText} />
       ) : null}
 
-      {board === null ? (
-        loading ? (
-          <div className="lb-empty" role="status">
-            Loading the board…
-          </div>
-        ) : null
-      ) : project === null ? (
-        <HomeView board={board} now={now} handlers={handlers} onOpenProject={setProject} />
-      ) : (
-        <ProjectView board={board} id={project} now={now} handlers={handlers} onHome={() => setProject(null)} />
-      )}
+      <main className="lb-stage-main">
+        {board === null ? (
+          loading ? (
+            <div className="lb-empty" role="status">
+              Loading the board…
+            </div>
+          ) : null
+        ) : (
+          <>
+            {project !== null && activeSlice?.project === null ? (
+              <p className="lb-muted lb-stage-missing">The board does not list this project.</p>
+            ) : null}
+            <DecisionDeck
+              board={board}
+              decisions={visibleDecisions}
+              now={now}
+              showProject={project === null && board.schema === 2}
+              handlers={handlers}
+              shortcutOwner={shortcutOwner}
+              shortcutsEnabled={drawer === null && confirmable === null}
+            />
+          </>
+        )}
+      </main>
 
-      <p className="lb-note">
-        Tapping a button sends its exact phrase to the lead thread as you, so it counts like typing it. The
-        lead still reads production approvals back to you before acting.{" "}
-        <button type="button" className="lb-linkbtn" onClick={() => navigate.toThread(config.leadThreadId)}>
-          Open the lead thread
-        </button>
-      </p>
+      {board !== null ? (
+        <div className="lb-stage-foot">
+          <LeadComposer voice={config.voice} onSend={sendText} />
+          <CornerBar
+            board={board}
+            projectId={project}
+            now={now}
+            drawer={drawer}
+            onToggleDrawer={toggleDrawer}
+            loopsAttention={loopsAttention}
+          />
+        </div>
+      ) : null}
+      </div>
+
+      {board !== null && drawer === "overview" ? (
+        <StageDrawer
+          title={project !== null && activeProjectTitle ? clip(activeProjectTitle, BOARD_LIMITS.project.name) : "Workspace overview"}
+          testId="drawer-overview"
+          onClose={() => setDrawer(null)}
+        >
+          <OverviewDrawerBody
+            board={board}
+            projectId={project}
+            now={now}
+            onOpenProject={openProject}
+            onHome={goHome}
+            loops={loopsControl}
+            onOpenLeadThread={() => {
+              setDrawer(null);
+              navigate.toThread(config.leadThreadId);
+            }}
+          />
+        </StageDrawer>
+      ) : null}
+
+      {board !== null && drawer === "activity" ? (
+        <StageDrawer
+          title={project !== null && activeProjectTitle ? `${clip(activeProjectTitle, BOARD_LIMITS.project.name)} activity` : "Activity"}
+          testId="drawer-activity"
+          onClose={() => setDrawer(null)}
+        >
+          <ActivityDrawerBody board={board} projectId={project} now={now} handlers={handlers} />
+        </StageDrawer>
+      ) : null}
 
       <Dialog open={confirmable !== null} onOpenChange={(open) => (open ? null : setPending(null))}>
         <DialogContent>
@@ -378,6 +496,9 @@ export function LeadBoardPage({ subPath = "" }: Partial<PluginNavPanelProps>) {
   const view: ViewControl = {
     project,
     setProject: (id) => navigate.toPluginPanel("board", { subPath: id === null ? "" : `project/${encodeURIComponent(id)}` }),
+    loops: loopsFromLocation(subPath),
+    setLoops: (screen) =>
+      navigate.toPluginPanel("board", { subPath: screen === null ? "" : screen === "loops" ? "loops" : "loops/review" }),
   };
   return (
     <div className="lb-page">

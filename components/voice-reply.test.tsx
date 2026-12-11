@@ -13,7 +13,7 @@ const CHECKED = Date.parse(fixtureV2.checkedAt);
 
 type Rpc = NonNullable<RenderSlotOptions["rpc"]>;
 
-async function renderPanel({ voice = false, rpc = {} as Rpc, transcribe = "" } = {}) {
+async function renderPanel({ voice = false, rpc = {} as Rpc, transcribe = "" as string | Error } = {}) {
   const app = await loadPluginApp(() => import("../app"));
   const host = { content: JSON.stringify(fixtureV2) };
   const read = vi.fn(async () => ({
@@ -24,7 +24,10 @@ async function renderPanel({ voice = false, rpc = {} as Rpc, transcribe = "" } =
     sizeBytes: host.content.length,
   }));
   const send = vi.fn(async (_args: unknown) => ({ ok: true as const, delivery: "sent" as const }));
-  const transcribeVoice = vi.fn(async (_args: { file: Blob }) => ({ text: transcribe }));
+  const transcribeVoice = vi.fn(async (_args: { file: Blob }) => {
+    if (transcribe instanceof Error) throw transcribe;
+    return { text: transcribe };
+  });
   const slot = renderSlot(
     app.threadPanelActions[0]!,
     { threadId: "thr_lead1", params: null },
@@ -38,7 +41,7 @@ async function renderPanel({ voice = false, rpc = {} as Rpc, transcribe = "" } =
       } as unknown as RenderSlotOptions["sdk"],
     },
   );
-  await slot.findByText("Rotate the demo tokens");
+  await slot.findByRole("article");
   /** A poll that finds a newer event at the top of the feed. */
   const newActivity = async (text: string) => {
     const board = JSON.parse(host.content) as { recent: unknown[]; updatedAt: string };
@@ -55,8 +58,21 @@ function sentText(call: unknown[]): string {
   return (call[0] as { input: { text: string }[] }).input[0]!.text;
 }
 
-const card = (slot: Awaited<ReturnType<typeof renderPanel>>["slot"], title: string) =>
-  within(slot.getByRole("article", { name: title }));
+const card = (slot: Awaited<ReturnType<typeof renderPanel>>["slot"], title: string) => {
+  for (let i = 0; i < 12; i++) {
+    const found = slot.queryByRole("article", { name: title });
+    if (found) return within(found);
+    const next = slot.queryByRole("button", { name: "Next decision" });
+    if (!next) break;
+    fireEvent.click(next);
+  }
+  return within(slot.getByRole("article", { name: title }));
+};
+
+function openActivity(slot: Awaited<ReturnType<typeof renderPanel>>["slot"]) {
+  if (!slot.queryByTestId("drawer-activity")) fireEvent.click(slot.getByTestId("corner-activity"));
+  return within(slot.getByTestId("drawer-activity"));
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -113,7 +129,7 @@ describe("Reply", () => {
 
   it("replies to a recent-activity row", async () => {
     const { slot, send } = await renderPanel();
-    const recent = within(slot.getByRole("region", { name: "Recent" }));
+    const recent = within(openActivity(slot).getByRole("region", { name: "Recent" }));
     fireEvent.click(recent.getByRole("button", { name: "Reply: Payments review is waiting on a test account" }));
     fireEvent.change(recent.getByRole("textbox"), { target: { value: "Use the sandbox account." } });
     fireEvent.click(recent.getByRole("button", { name: "Send" }));
@@ -129,7 +145,7 @@ describe("Reply while the feed updates", () => {
 
   it("keeps an open recent-row reply, and its text, when new activity arrives", async () => {
     const { slot, newActivity } = await renderPanel();
-    const recent = within(slot.getByRole("region", { name: "Recent" }));
+    const recent = within(openActivity(slot).getByRole("region", { name: "Recent" }));
     fireEvent.click(recent.getByRole("button", { name: ROW }));
     const box = recent.getByRole("textbox", { name: ROW });
     fireEvent.change(box, { target: { value: "Use the sandbox account." } });
@@ -160,7 +176,7 @@ describe("Reply while the feed updates", () => {
     vi.stubGlobal("MediaRecorder", FakeRecorder);
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn(async () => stream) } });
     const { slot, newActivity, transcribeVoice } = await renderPanel({ voice: true, transcribe: "use the sandbox account" });
-    const recent = within(slot.getByRole("region", { name: "Recent" }));
+    const recent = within(openActivity(slot).getByRole("region", { name: "Recent" }));
     fireEvent.click(recent.getByRole("button", { name: ROW }));
     await act(async () => {
       fireEvent.pointerDown(recent.getByRole("button", { name: "Hold to talk into this reply" }));
@@ -251,6 +267,23 @@ describe("per-card voice", () => {
     expect(localStorage.getItem("lead-board:voice") ?? Object.entries(localStorage).find(([k]) => k.endsWith(":voice"))?.[1]).toBe("fred");
   });
 
+  it("never sends the lead composer's unfinished draft when its microphone is activated (TYP-9146)", async () => {
+    vi.stubGlobal("MediaRecorder", class {});
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn() } });
+    const { slot, send } = await renderPanel({ voice: true });
+    const composer = within(slot.getByTestId("lead-composer"));
+    fireEvent.change(composer.getByRole("textbox", { name: "Message the lead" }), {
+      target: { value: "unfinished draft" },
+    });
+    fireEvent.click(composer.getByRole("button", { name: "Hold to dictate a message to the lead" }));
+    await act(async () => {});
+    expect(send).not.toHaveBeenCalled();
+    expect((composer.getByRole("textbox", { name: "Message the lead" }) as HTMLInputElement).value).toBe(
+      "unfinished draft",
+    );
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
   it("keeps the header's Read aloud and Hold to talk as icons with tooltips", async () => {
     vi.stubGlobal("MediaRecorder", class {});
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn() } });
@@ -299,5 +332,215 @@ describe("per-card voice", () => {
     expect(copy.getByText("Re: Pick the consent form wording [demo-copy]")).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
     Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+});
+
+// Local Web Speech doubles: no browser audio, microphone or network is used.
+describe("browser speech playback", () => {
+  class Utterance {
+    voice: unknown = null;
+    lang = "";
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(readonly text: string) {}
+  }
+  let spoken: Utterance[];
+  const synth = {
+    getVoices: () => [],
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    cancel: vi.fn(),
+    speak: vi.fn((utterance: Utterance) => spoken.push(utterance)),
+  };
+
+  beforeEach(() => {
+    spoken = [];
+    vi.clearAllMocks();
+    vi.stubGlobal("speechSynthesis", synth);
+    vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
+  });
+
+  it.each(["onend", "onerror"] as const)("clears playback on %s and ignores a replaced reading's late event", async (event) => {
+    const { slot, send } = await renderPanel({
+      voice: true,
+      rpc: { voiceStatus: async () => ({ available: false, reason: "offline" }) } as unknown as Rpc,
+    });
+    const copy = card(slot, "Pick the consent form wording");
+    fireEvent.click(await copy.findByRole("button", { name: "Read this card aloud" }));
+    expect(spoken[0]!.text).toContain("Pick the consent form wording.");
+    expect(copy.getByRole("button", { name: "Stop reading this card" })).toBeTruthy();
+
+    const release = card(slot, "Release Demo 1.2 to production");
+    fireEvent.click(release.getByRole("button", { name: "Read this card aloud" }));
+    expect(synth.cancel).toHaveBeenCalledTimes(2);
+    act(() => spoken[0]![event]?.());
+    expect(release.queryByRole("button", { name: "Stop reading this card" })).not.toBeNull();
+    act(() => spoken[1]![event]?.());
+    expect(release.getByRole("button", { name: "Read this card aloud" })).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("stops on a second click and cancels speech and removes its voice listener on close", async () => {
+    const { slot } = await renderPanel({
+      voice: true,
+      rpc: { voiceStatus: async () => ({ available: false, reason: "offline" }) } as unknown as Rpc,
+    });
+    const copy = card(slot, "Pick the consent form wording");
+    fireEvent.click(await copy.findByRole("button", { name: "Read this card aloud" }));
+    fireEvent.click(copy.getByRole("button", { name: "Stop reading this card" }));
+    expect(spoken).toHaveLength(1);
+    expect(synth.cancel).toHaveBeenCalledTimes(2);
+    fireEvent.click(copy.getByRole("button", { name: "Read this card aloud" }));
+    slot.lifecycle.unmount();
+    expect(synth.cancel).toHaveBeenCalledTimes(4);
+    expect(synth.removeEventListener).toHaveBeenCalledWith("voiceschanged", synth.addEventListener.mock.calls[0]![1]);
+  });
+
+  it.each(["unavailable", "rejected"] as const)("falls back to browser playback when speak is %s", async (failure) => {
+    const speak = vi.fn(async (_input: { text: string }) => {
+      if (failure === "rejected") throw new Error("offline synthesis");
+      return { ok: false, reason: "offline synthesis" };
+    });
+    const { slot } = await renderPanel({
+      voice: true,
+      rpc: { voiceStatus: async () => ({ available: true, reason: null }), speak } as unknown as Rpc,
+    });
+    const copy = card(slot, "Pick the consent form wording");
+    fireEvent.click(await copy.findByRole("button", { name: "Read this card aloud" }));
+    await waitFor(() => expect(spoken).toHaveLength(1));
+    expect(spoken[0]!.text).toBe(speak.mock.calls[0]![0].text);
+    act(() => spoken[0]!.onend?.());
+    fireEvent.click(copy.getByRole("button", { name: "Read this card aloud" }));
+    expect(spoken).toHaveLength(2);
+    expect(speak).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("browser speech recognition", () => {
+  class Recognition {
+    lang = "";
+    interimResults = true;
+    continuous = false;
+    onresult: ((event: { results: { transcript: string }[][] }) => void) | null = null;
+    onerror: ((event: { error: string }) => void) | null = null;
+    onend: (() => void) | null = null;
+    start = vi.fn();
+    stop = vi.fn();
+    abort = vi.fn();
+    constructor() { recognitions.push(this); }
+  }
+  let recognitions: Recognition[];
+  let mediaDevices: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    recognitions = [];
+    mediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    vi.stubGlobal("MediaRecorder", undefined);
+    vi.stubGlobal("SpeechRecognition", Recognition);
+    vi.stubGlobal("webkitSpeechRecognition", undefined);
+  });
+
+  afterEach(() => {
+    if (mediaDevices) Object.defineProperty(navigator, "mediaDevices", mediaDevices);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  it.each(["SpeechRecognition", "webkitSpeechRecognition"])("uses %s and waits for explicit confirmation of the edited transcript", async (api) => {
+    vi.stubGlobal("SpeechRecognition", undefined);
+    vi.stubGlobal(api, Recognition);
+    const { slot, send, transcribeVoice } = await renderPanel({ voice: true });
+    const button = slot.getByRole("button", { name: "Hold to talk" });
+    fireEvent.keyDown(button, { key: " " });
+    const rec = recognitions[0]!;
+    expect(rec.start).toHaveBeenCalledTimes(1);
+    expect(rec.lang).toBe(navigator.language);
+    expect(rec.interimResults).toBe(false);
+    expect(rec.continuous).toBe(true);
+    act(() => rec.onresult?.({ results: [[{ transcript: " demo note " }], [{ transcript: "for later " }]] }));
+    expect(slot.queryByRole("textbox", { name: /Your voice note/ })).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.keyUp(button, { key: " " });
+    expect(rec.stop).toHaveBeenCalledTimes(1);
+    act(() => rec.onend?.());
+    const note = await slot.findByRole("textbox", { name: /Your voice note/ }) as HTMLTextAreaElement;
+    expect(note.value).toBe("demo note  for later");
+    expect(send).not.toHaveBeenCalled();
+    expect(transcribeVoice).not.toHaveBeenCalled();
+    fireEvent.change(note, { target: { value: "edited synthetic note" } });
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(slot.getByRole("button", { name: "Send as my message" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sentText(send.mock.calls[0]!)).toBe("edited synthetic note");
+  });
+
+  it.each(["not-allowed", "service-not-allowed"])("discards recognized text after %s", async (error) => {
+    const { slot, send } = await renderPanel({ voice: true });
+    fireEvent.pointerDown(slot.getByRole("button", { name: "Hold to talk" }));
+    expect(recognitions).toHaveLength(1);
+    const rec = recognitions[0]!;
+    act(() => {
+      rec.onresult?.({ results: [[{ transcript: "discard this" }]] });
+      rec.onerror?.({ error });
+      rec.onend?.();
+    });
+    expect(slot.queryByRole("textbox", { name: /Your voice note/ })).toBeNull();
+    expect(slot.getByRole("button", { name: "Hold to talk" })).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("aborts recognition on close and discards its pending transcript", async () => {
+    const { slot, send, transcribeVoice } = await renderPanel({ voice: true });
+    fireEvent.pointerDown(slot.getByRole("button", { name: "Hold to talk" }));
+    const rec = recognitions[0]!;
+    act(() => rec.onresult?.({ results: [[{ transcript: "unsent synthetic note" }]] }));
+    slot.lifecycle.unmount();
+    expect(rec.abort).toHaveBeenCalledTimes(1);
+    expect(rec.onend).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    expect(transcribeVoice).not.toHaveBeenCalled();
+  });
+
+  it("uses browser recognition only on the next hold after bb transcription fails, then waits for Send", async () => {
+    const track = { stop: vi.fn() };
+    const stream = { getTracks: () => [track] };
+    const getUserMedia = vi.fn(async () => stream);
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    class Recorder {
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(readonly stream: unknown) {}
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["synthetic audio"]) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", Recorder);
+    const { slot, send, transcribeVoice } = await renderPanel({ voice: true, transcribe: new Error("offline transcription") });
+    await act(async () => fireEvent.pointerDown(slot.getByRole("button", { name: "Hold to talk" })));
+    fireEvent.pointerUp(slot.getByRole("button", { name: /Recording/ }));
+    await slot.findByRole("button", { name: "Hold to talk" });
+    expect(transcribeVoice).toHaveBeenCalledTimes(1);
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(recognitions).toHaveLength(0);
+    expect(slot.queryByRole("textbox", { name: /Your voice note/ })).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(slot.getByRole("button", { name: "Hold to talk" }));
+    expect(recognitions).toHaveLength(1);
+    const rec = recognitions[0]!;
+    act(() => rec.onresult?.({ results: [[{ transcript: "offline browser draft" }]] }));
+    fireEvent.pointerUp(slot.getByRole("button", { name: /Recording/ }));
+    act(() => rec.onend?.());
+    expect((await slot.findByRole("textbox", { name: /Your voice note/ }) as HTMLTextAreaElement).value).toBe("offline browser draft");
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(transcribeVoice).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(slot.getByRole("button", { name: "Send as my message" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sentText(send.mock.calls[0]!)).toBe("offline browser draft");
   });
 });

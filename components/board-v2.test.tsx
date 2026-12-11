@@ -35,11 +35,48 @@ function fakeSdk(board: unknown) {
 
 type Slot = Awaited<ReturnType<typeof renderPanel>>["slot"];
 
-/** Open the collapsed project list. */
+/** Open the overview drawer, then the collapsed project list inside it. */
+function openOverview(slot: Slot) {
+  if (!slot.queryByTestId("drawer-overview")) fireEvent.click(slot.getByTestId("corner-overview"));
+  return within(slot.getByTestId("drawer-overview"));
+}
+
+function openActivity(slot: Slot) {
+  if (!slot.queryByTestId("drawer-activity")) fireEvent.click(slot.getByTestId("corner-activity"));
+  return within(slot.getByTestId("drawer-activity"));
+}
+
 function openProjects(slot: Slot) {
-  const toggle = slot.getByRole("button", { name: /^Projects/ });
+  const drawer = openOverview(slot);
+  const toggle = drawer.getByRole("button", { name: /^Projects/ });
   if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
-  return within(slot.getByRole("navigation", { name: "Projects" }));
+  return within(drawer.getByRole("navigation", { name: "Projects" }));
+}
+
+function stepToCard(slot: Slot, title: string): HTMLElement {
+  for (let i = 0; i < 12; i++) {
+    const found = slot.queryByRole("article", { name: title });
+    if (found) return found;
+    const next = slot.queryByRole("button", { name: "Next decision" });
+    if (!next) break;
+    fireEvent.click(next);
+  }
+  return slot.getByRole("article", { name: title });
+}
+
+function collectDeckIds(slot: Slot): string[] {
+  const ids: string[] = [];
+  const first = slot.getByRole("article").dataset.decisionId!;
+  ids.push(first);
+  const next = slot.queryByRole("button", { name: "Next decision" });
+  if (!next) return ids;
+  for (let i = 0; i < 12; i++) {
+    fireEvent.click(next);
+    const id = slot.getByRole("article").dataset.decisionId!;
+    if (id === first) break;
+    ids.push(id);
+  }
+  return ids;
 }
 
 async function renderPanel(board: unknown = fixture(), rpc?: RenderSlotOptions["rpc"]) {
@@ -51,7 +88,7 @@ async function renderPanel(board: unknown = fixture(), rpc?: RenderSlotOptions["
     { settings: SETTINGS, sdk: fake.sdk, openFilePreview: () => true, openUrl: () => true, rpc },
   );
   await slot.findByRole("heading", { name: "Lead board" });
-  await slot.findByText("Rotate the demo tokens");
+  await slot.findByRole("article");
   return { slot, ...fake };
 }
 
@@ -103,9 +140,10 @@ describe("home page (schema 2)", () => {
     expect(slot.queryByTestId("stale-banner")).toBeNull();
   });
 
-  it("shows today's stats", async () => {
+  it("shows today's stats inside the overview drawer", async () => {
     const { slot } = await renderPanel();
-    const stats = within(slot.getByRole("region", { name: "Today" }));
+    const drawer = openOverview(slot);
+    const stats = within(drawer.getByRole("region", { name: "Today" }));
     expect(stats.getByText("Merged today").previousSibling?.textContent).toBe("4");
     expect(stats.getByText("Released today").previousSibling?.textContent).toBe("1");
     expect(stats.getByText("Reviews").previousSibling?.textContent).toBe("6");
@@ -113,10 +151,9 @@ describe("home page (schema 2)", () => {
     expect(stats.getByText("Waiting on you").previousSibling?.textContent).toBe("4");
   });
 
-  it("orders decisions production or security first, then oldest", async () => {
+  it("orders decisions production or security first, then oldest across the deck", async () => {
     const { slot } = await renderPanel();
-    const cards = within(slot.getByRole("region", { name: "Needs you now" })).getAllByRole("article");
-    expect(cards.map((card) => card.dataset.decisionId)).toEqual([
+    expect(collectDeckIds(slot)).toEqual([
       "demo-release",
       "demo-tokens",
       "demo-copy",
@@ -126,24 +163,24 @@ describe("home page (schema 2)", () => {
 
   it("shows each card's age and flags one waiting over a day", async () => {
     const { slot } = await renderPanel();
-    const old = within(slot.getByRole("article", { name: "Rotate the demo tokens" }));
+    const recent = within(stepToCard(slot, "Release Demo 1.2 to production"));
+    expect(recent.getByTestId("asked-age").textContent).toBe("asked 1 h ago");
+    const old = within(stepToCard(slot, "Rotate the demo tokens"));
     expect(old.getByTestId("asked-age").textContent).toBe("asked 1 d agoover a day");
     expect(old.getByTestId("asked-age").className).toContain("lb-age-old");
-    const recent = within(slot.getByRole("article", { name: "Release Demo 1.2 to production" }));
-    expect(recent.getByTestId("asked-age").textContent).toBe("asked 1 h ago");
   });
 
   it("names a card's risk in a badge with an icon, not by colour alone", async () => {
     const { slot } = await renderPanel();
-    const release = within(slot.getByRole("article", { name: "Release Demo 1.2 to production" }));
+    const release = within(stepToCard(slot, "Release Demo 1.2 to production"));
     expect(release.getByTestId("risk-badge").textContent).toBe("Production");
     expect(release.getByTestId("risk-badge").querySelector("svg")).not.toBeNull();
-    expect(within(slot.getByRole("article", { name: "Pick the consent form wording" })).queryByTestId("risk-badge")).toBeNull();
+    expect(within(stepToCard(slot, "Pick the consent form wording")).queryByTestId("risk-badge")).toBeNull();
   });
 
   it("sends explain <decision id> without answering the decision", async () => {
     const { slot, send } = await renderPanel();
-    const card = within(slot.getByRole("article", { name: "Release Demo 1.2 to production" }));
+    const card = within(stepToCard(slot, "Release Demo 1.2 to production"));
     fireEvent.click(card.getByRole("button", { name: "Explain: Release Demo 1.2 to production" }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(sentText(send.mock.calls[0]!)).toBe("explain demo-release");
@@ -154,7 +191,7 @@ describe("home page (schema 2)", () => {
 
   it("opens thread and file links with bb navigation and keeps https links", async () => {
     const { slot } = await renderPanel();
-    const links = within(within(slot.getByRole("article", { name: "Rotate the demo tokens" })).getByRole("list", { name: "Links" }));
+    const links = within(within(stepToCard(slot, "Rotate the demo tokens")).getByRole("list", { name: "Links" }));
     fireEvent.click(links.getByRole("button", { name: "Lead thread note" }));
     fireEvent.click(links.getByRole("button", { name: "Plan" }));
     expect(links.getByRole("link", { name: "PR 42" }).getAttribute("href")).toBe("https://example.com/demo/pull/42");
@@ -167,13 +204,14 @@ describe("home page (schema 2)", () => {
 
   it("links thread ids mentioned in a card's context", async () => {
     const { slot } = await renderPanel();
+    stepToCard(slot, "Rotate the demo tokens");
     fireEvent.click(slot.getByRole("button", { name: "thr_demoplan1" }));
     expect(slot.navigateCalls).toContainEqual({ method: "toThread", threadId: "thr_demoplan1" });
   });
 
   it("summarises a machine-hygiene card in one line with details collapsed", async () => {
     const { slot } = await renderPanel();
-    const card = slot.getByRole("article", { name: "Machine hygiene: cloudroom2" });
+    const card = stepToCard(slot, "Machine hygiene: cloudroom2");
     expect(within(card).getByText("cloudroom2: 6 unused images, 705 MB")).toBeTruthy();
     const details = card.querySelector("details")!;
     expect(details.open).toBe(false);
@@ -182,7 +220,8 @@ describe("home page (schema 2)", () => {
 
   it("shows the launch gauge with counts, blocked gates first, and opens a gate's link", async () => {
     const { slot } = await renderPanel();
-    const region = slot.getByRole("region", { name: "Launch: Demo clinic launch" });
+    const drawer = openOverview(slot);
+    const region = drawer.getByRole("region", { name: "Launch: Demo clinic launch" });
     fireEvent.click(region.querySelector("summary.lb-launch-row")!);
     const launch = within(region.querySelector(".lb-launch-body") as HTMLElement);
     expect(launch.getByRole("img", { name: "4 done, 2 in progress, 1 blocked, 1 not started of 8 gates" })).toBeTruthy();
@@ -198,9 +237,10 @@ describe("home page (schema 2)", () => {
     expect(slot.navigateCalls).toContainEqual({ method: "toThread", threadId: "thr_gate3" });
   });
 
-  it("sorts and filters recent activity", async () => {
+  it("sorts and filters recent activity inside the activity drawer", async () => {
     const { slot } = await renderPanel();
-    const recent = slot.getByRole("region", { name: "Recent" });
+    const drawer = openActivity(slot);
+    const recent = drawer.getByRole("region", { name: "Recent" });
     const texts = () => Array.from(recent.querySelectorAll(".lb-ev-text")).map((node) => node.textContent);
     expect(texts()[0]).toBe("Consent form layout merged to staging");
     fireEvent.change(within(recent).getByRole("combobox", { name: "Sort recent activity" }), {
@@ -215,47 +255,43 @@ describe("home page (schema 2)", () => {
 
   it("shows the done-today strip with only today's items", async () => {
     const { slot } = await renderPanel();
-    const strip = slot.getByRole("region", { name: "Done today" });
+    const drawer = openActivity(slot);
+    const strip = drawer.getByRole("region", { name: "Done today" });
     expect(within(strip).getByText("Done today · 2")).toBeTruthy();
     expect(strip.textContent).not.toContain("Yesterday's cleanup");
   });
 });
 
 describe("project view", () => {
-  it("opens from a project chip in the side panel and returns home", async () => {
+  it("opens from a project chip in the overview drawer and returns home", async () => {
     const { slot } = await renderPanel();
     fireEvent.click(openProjects(slot).getByRole("button", { name: /Demo clinic/ }));
-    await slot.findByRole("button", { name: "All projects" });
-    const needs = within(slot.getByRole("region", { name: "Needs you now" }));
-    expect(needs.getAllByRole("article").map((card) => card.dataset.decisionId)).toEqual(["demo-release", "demo-copy"]);
-    expect(slot.getByRole("region", { name: "In flight" }).textContent).toContain("Payments review");
-    expect(slot.getByRole("region", { name: "Coming up" }).textContent).toContain("Payments retry policy");
-    expect(slot.getByRole("region", { name: "Launch: Demo clinic launch" })).toBeTruthy();
-    expect(slot.getByRole("region", { name: "Recent" }).querySelectorAll(".lb-ev")).toHaveLength(4);
-    fireEvent.click(slot.getByRole("button", { name: "All projects" }));
-    await slot.findByRole("navigation", { name: "Projects" });
+    await slot.findByRole("button", { name: /All projects · Demo clinic/ });
+    expect(collectDeckIds(slot)).toEqual(["demo-release", "demo-copy"]);
+    const overview = openOverview(slot);
+    expect(overview.getByRole("region", { name: "In flight" }).textContent).toContain("Payments review");
+    expect(overview.getByRole("region", { name: "Coming up" }).textContent).toContain("Payments retry policy");
+    expect(overview.getByRole("region", { name: "Launch: Demo clinic launch" })).toBeTruthy();
+    fireEvent.click(overview.getByRole("button", { name: "All projects" }));
+    await waitFor(() => expect(slot.queryByRole("button", { name: /All projects · Demo clinic/ })).toBeNull());
   });
 
-  it("switches project with the side panel's switcher", async () => {
+  it("filters project decisions when opening a project from overview", async () => {
     const { slot } = await renderPanel();
-    fireEvent.change(slot.getByRole("combobox", { name: "View" }), { target: { value: "factory" } });
-    const needs = within(await slot.findByRole("region", { name: "Needs you now" }));
-    expect(needs.getAllByRole("article").map((card) => card.dataset.decisionId)).toEqual([
-      "demo-tokens",
-      "machine-hygiene-cloudroom2",
-    ]);
+    fireEvent.click(openProjects(slot).getByRole("button", { name: /Factory/ }));
+    await slot.findByRole("button", { name: /All projects · Factory/ });
+    expect(collectDeckIds(slot)).toEqual(["demo-tokens", "machine-hygiene-cloudroom2"]);
   });
 
-  it("renders a project from the sidebar page's sub-path, with no side panel switcher", async () => {
+  it("renders a project from the sidebar page's sub-path", async () => {
     const { slot } = await renderPage("project/site");
-    await slot.findByRole("heading", { name: "Demo website" });
-    expect(slot.queryByRole("combobox", { name: "View" })).toBeNull();
+    await slot.findByRole("button", { name: /All projects · Demo website/ });
     expect(slot.getByText("Nothing needs you right now.")).toBeTruthy();
   });
 
   it("navigates the sidebar page to a project's sub-path", async () => {
     const { slot } = await renderPage("");
-    await slot.findByRole("button", { name: /^Projects/ });
+    await slot.findByTestId("corner-overview");
     fireEvent.click(openProjects(slot as unknown as Slot).getByRole("button", { name: /Factory/ }));
     expect(slot.navigateCalls).toContainEqual({
       method: "toPluginPanel",
@@ -266,17 +302,18 @@ describe("project view", () => {
 });
 
 describe("projects accordion (TYP-1869)", () => {
-  it("starts collapsed with a one-line summary and opens on click", async () => {
+  it("starts collapsed with a one-line summary inside overview and opens on click", async () => {
     const { slot } = await renderPanel();
-    const toggle = slot.getByRole("button", { name: /^Projects/ });
+    const drawer = openOverview(slot);
+    const toggle = drawer.getByRole("button", { name: /^Projects/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(slot.getByTestId("projects-summary").textContent).toBe("3 projects · 2 need you · 1 blocked");
-    expect(slot.queryByRole("navigation", { name: "Projects" })).toBeNull();
+    expect(drawer.getByTestId("projects-summary").textContent).toBe("3 projects · 2 need you · 1 blocked");
+    expect(drawer.queryByRole("navigation", { name: "Projects" })).toBeNull();
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(slot.getByRole("navigation", { name: "Projects" })).toBeTruthy();
+    expect(drawer.getByRole("navigation", { name: "Projects" })).toBeTruthy();
     fireEvent.click(toggle);
-    expect(slot.queryByRole("navigation", { name: "Projects" })).toBeNull();
+    expect(drawer.queryByRole("navigation", { name: "Projects" })).toBeNull();
   });
 
   it("remembers open or closed for the window", async () => {
@@ -284,11 +321,13 @@ describe("projects accordion (TYP-1869)", () => {
     openProjects(first.slot);
     cleanup();
     const second = await renderPanel();
-    expect(second.slot.getByRole("button", { name: /^Projects/ }).getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(second.slot.getByRole("button", { name: /^Projects/ }));
+    const drawer2 = openOverview(second.slot);
+    expect(drawer2.getByRole("button", { name: /^Projects/ }).getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(drawer2.getByRole("button", { name: /^Projects/ }));
     cleanup();
     const third = await renderPanel();
-    expect(third.slot.getByRole("button", { name: /^Projects/ }).getAttribute("aria-expanded")).toBe("false");
+    const drawer3 = openOverview(third.slot);
+    expect(drawer3.getByRole("button", { name: /^Projects/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("orders chips by status and labels each status with an icon and words", async () => {
@@ -359,11 +398,13 @@ describe("new-decision sound (TYP-1869)", () => {
     await arm();
     host.content = JSON.stringify(withDecision(withDecision(fixture(), "new-1"), "new-2"));
     await poll(slot, read);
-    await slot.findByText("Decision new-1");
     expect(audio.chimes()).toBe(1);
-    const fresh = slot.getAllByRole("article").filter((card) => card.classList.contains("lb-card-new"));
-    expect(fresh.map((card) => card.dataset.decisionId).sort()).toEqual(["new-1", "new-2"]);
-    expect(slot.getAllByTestId("new-badge")).toHaveLength(2);
+    const card1 = stepToCard(slot, "Decision new-1");
+    expect(card1.classList.contains("lb-card-new")).toBe(true);
+    expect(within(card1).getByTestId("new-badge")).toBeTruthy();
+    const card2 = stepToCard(slot, "Decision new-2");
+    expect(card2.classList.contains("lb-card-new")).toBe(true);
+    expect(within(card2).getByTestId("new-badge")).toBeTruthy();
   });
 
   it("drops the new badge and highlight once the highlight duration passes", async () => {
@@ -378,19 +419,19 @@ describe("new-decision sound (TYP-1869)", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      expect(slot.getAllByTestId("new-badge")).toHaveLength(1);
+      const card = stepToCard(slot, "Decision new-1");
+      expect(within(card).getByTestId("new-badge")).toBeTruthy();
       expect(audio.chimes()).toBe(1);
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(HIGHLIGHT_MS - 1);
       });
-      expect(slot.getAllByTestId("new-badge")).toHaveLength(1);
+      expect(within(card).getByTestId("new-badge")).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1);
       });
       expect(slot.queryByTestId("new-badge")).toBeNull();
-      const card = slot.getByText("Decision new-1").closest("article")!;
       expect(card.classList.contains("lb-card-new")).toBe(false);
       expect(audio.chimes()).toBe(1);
     } finally {
@@ -418,9 +459,9 @@ describe("new-decision sound (TYP-1869)", () => {
     expect(localStorage.getItem(MUTE_KEY)).toBe("1");
     host.content = JSON.stringify(withDecision(fixture(), "new-1"));
     await poll(slot, read);
-    await slot.findByText("Decision new-1");
+    const card = stepToCard(slot, "Decision new-1");
     expect(audio.chimes()).toBe(0);
-    expect(slot.getByTestId("new-badge")).toBeTruthy();
+    expect(within(card).getByTestId("new-badge")).toBeTruthy();
   });
 
   it("starts muted when the window saved mute", async () => {
@@ -480,7 +521,7 @@ describe("force refresh (TYP-1869)", () => {
     const banner = await slot.findByTestId("refresh-error");
     expect(banner.textContent).toContain("Could not rebuild the board: The feed was rebuilt moments ago. Try again in 9 s.");
     expect(banner.textContent).toContain("Showing the last board read.");
-    expect(slot.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(slot.getByRole("article")).toBeTruthy();
   });
 
   it("shows an rpc error the same way", async () => {
@@ -488,13 +529,13 @@ describe("force refresh (TYP-1869)", () => {
     const { slot } = await renderPanel(fixture(), { refreshBoard } as never);
     fireEvent.click(slot.getByTestId("refresh-board"));
     expect((await slot.findByTestId("refresh-error")).textContent).toContain("server unavailable");
-    expect(slot.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(slot.getByRole("article")).toBeTruthy();
   });
 });
 
 describe("launch disclosure", () => {
   const KEY = "lead-board:launch-open:demo-launch";
-  const region = (slot: Slot) => slot.getByRole("region", { name: "Launch: Demo clinic launch" });
+  const region = (slot: Slot) => openOverview(slot).getByRole("region", { name: "Launch: Demo clinic launch" });
   const details = (slot: Slot) => region(slot).querySelector("details.lb-launch-disclose") as HTMLDetailsElement;
   const row = (slot: Slot) => region(slot).querySelector("summary.lb-launch-row") as HTMLElement;
 

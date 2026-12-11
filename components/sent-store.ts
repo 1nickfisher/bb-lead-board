@@ -66,8 +66,13 @@ export class SentStore {
 
   /** The mark for this decision, if the board still asks exactly it. */
   markFor(decision: Decision, snapshot = this.snapshot): SentMark | null {
-    const mark = snapshot.marks[decision.id];
-    return mark && mark.fingerprint === decisionFingerprint(decision) ? mark : null;
+    return this.markForKey(decision.id, decisionFingerprint(decision), snapshot);
+  }
+
+  /** The mark for an id, while its fingerprint is unchanged. Loops use ids that are not decisions. */
+  markForKey(id: string, fingerprint: string, snapshot = this.snapshot): SentMark | null {
+    const mark = snapshot.marks[id];
+    return mark && mark.fingerprint === fingerprint ? mark : null;
   }
 
   /**
@@ -75,8 +80,12 @@ export class SentStore {
    * sent it or has a send in flight, so a second click anywhere sends nothing.
    */
   begin(decision: Decision): boolean {
-    if (this.snapshot.inFlight.has(decision.id) || this.markFor(decision) !== null) return false;
-    this.set({ ...this.snapshot, inFlight: new Set(this.snapshot.inFlight).add(decision.id) });
+    return this.beginKey(decision.id, decisionFingerprint(decision));
+  }
+
+  beginKey(id: string, fingerprint: string): boolean {
+    if (this.snapshot.inFlight.has(id) || this.markForKey(id, fingerprint) !== null) return false;
+    this.set({ ...this.snapshot, inFlight: new Set(this.snapshot.inFlight).add(id) });
     return true;
   }
 
@@ -87,13 +96,21 @@ export class SentStore {
   }
 
   markSent(decision: Decision, phrase: string): void {
-    const mark = { fingerprint: decisionFingerprint(decision), phrase, sentAt: Date.now() };
-    this.write((marks) => ({ ...marks, [decision.id]: mark }));
+    this.markSentKey(decision.id, decisionFingerprint(decision), phrase);
+  }
+
+  markSentKey(id: string, fingerprint: string, phrase: string): void {
+    const mark = { fingerprint, phrase, sentAt: Date.now() };
+    this.write((marks) => ({ ...marks, [id]: mark }));
   }
 
   /** Drop marks for decisions the board no longer asks in the same form. */
   prune(board: Board): void {
-    const live = new Map(board.decisions.map((d) => [d.id, decisionFingerprint(d)]));
+    this.pruneKeys(new Map(board.decisions.map((d) => [d.id, decisionFingerprint(d)])));
+  }
+
+  /** Keep only the marks whose id is live with the same fingerprint. */
+  pruneKeys(live: ReadonlyMap<string, string>): void {
     const stale = Object.entries(this.snapshot.marks).some(([id, mark]) => live.get(id) !== mark.fingerprint);
     if (!stale) return;
     this.write((marks) =>

@@ -1,0 +1,47 @@
+{
+  "comment": "TYP-5182: which board.json decisions the panel shows for a needs.json. The plugin's vitest (lib/needs-feed.test.ts) and the factory's tests/test_panel_filter.py both run every case, so the TypeScript filter and automations/board.py panel_id cannot drift apart.",
+  "cases": [
+    {
+      "name": "a board decision is shown when the feed lists board:<id>",
+      "decisions": [{ "id": "close-pr-850" }, { "id": "bb-update-049" }],
+      "feed": ["board:close-pr-850", "board:bb-update-049"],
+      "shown": ["close-pr-850", "bb-update-049"]
+    },
+    {
+      "name": "a board decision the feed does not list is hidden",
+      "decisions": [{ "id": "held" }, { "id": "mine" }],
+      "feed": ["board:mine"],
+      "shown": ["mine"]
+    },
+    {
+      "name": "a migrated ask is matched by lead:<needs.ref>, not by its card id",
+      "decisions": [{ "id": "lead-old", "needs": { "ref": "abc123def456" } }],
+      "feed": ["lead:abc123def456"],
+      "shown": ["lead-old"]
+    },
+    {
+      "name": "a migrated ask listed only by its card id is hidden",
+      "decisions": [{ "id": "lead-old", "needs": { "ref": "abc123def456" } }],
+      "feed": ["board:lead-old"],
+      "shown": []
+    },
+    {
+      "name": "an approval card is shown when the feed lists board:approval-<id> (magnet and camera, 11-08)",
+      "decisions": [{ "id": "approval-magnet" }, { "id": "approval-camera" }],
+      "feed": ["board:approval-magnet", "board:approval-camera"],
+      "shown": ["approval-magnet", "approval-camera"]
+    },
+    {
+      "name": "the old approvals:<id> feed ids matched no card, which hid magnet and camera",
+      "decisions": [{ "id": "approval-magnet" }, { "id": "approval-camera" }],
+      "feed": ["approvals:magnet", "approvals:camera"],
+      "shown": []
+    },
+    {
+      "name": "an expired approval card the feed no longer lists is hidden though it is in board.json",
+      "decisions": [{ "id": "approval-coffee" }, { "id": "approval-tea" }],
+      "feed": ["board:approval-tea"],
+      "shown": ["approval-tea"]
+    }
+  ]
+}

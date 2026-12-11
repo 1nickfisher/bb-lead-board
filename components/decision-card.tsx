@@ -44,6 +44,7 @@ export function DecisionCard({
   onSendText,
   voice,
   isNew = false,
+  showShortcutHints = false,
 }: {
   decision: Decision;
   /** The project's display name. */
@@ -61,6 +62,8 @@ export function DecisionCard({
   voice: boolean;
   /** Arrived since the panel opened: highlight it briefly. */
   isNew?: boolean;
+  /** Show subtle ⌘1..⌘9 keyboard shortcut hints on option buttons. */
+  showShortcutHints?: boolean;
 }) {
   const [explaining, setExplaining] = useState(false);
   const [replying, setReplying] = useState(false);
@@ -156,6 +159,11 @@ export function DecisionCard({
             >
               {option.recommended ? <span aria-hidden="true">★</span> : null}
               {clip(option.label, BOARD_LIMITS.option.label)}
+              {showShortcutHints && index < 9 ? (
+                <kbd className="lb-kbd lb-kbd-opt" aria-hidden="true">
+                  ⌘{index + 1}
+                </kbd>
+              ) : null}
             </Button>
           ))}
         </div>

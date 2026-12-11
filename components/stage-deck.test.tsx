@@ -1,0 +1,300 @@
+// @vitest-environment jsdom
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { loadPluginApp, renderSlot, type RenderSlotOptions } from "@get-bb/plugin-sdk/testing/app";
+import fixtureV2 from "../fixtures/board-v2.json";
+import { fakeFiles } from "../lib/needs-feed-fixture";
+import { resetSentStores } from "./sent-store";
+import { resetSoundStore } from "./sound";
+
+const SETTINGS = { boardHostId: "host_board1", boardPath: "/test/board.json", leadThreadId: "thr_lead1" };
+const CHECKED = Date.parse(fixtureV2.checkedAt);
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+async function renderStage(board: unknown = clone(fixtureV2), subPath = "") {
+  const app = await loadPluginApp(() => import("../app"));
+  const content = JSON.stringify(board);
+  const read = vi.fn(async () => ({
+    path: SETTINGS.boardPath,
+    content,
+    contentEncoding: "utf8" as const,
+    sha256: createHash("sha256").update(content).digest("hex"),
+    sizeBytes: content.length,
+  }));
+  const send = vi.fn(async (_args: unknown) => ({ ok: true as const, delivery: "sent" as const }));
+  const slot = renderSlot(
+    app.navPanels[0]!,
+    { subPath },
+    {
+      settings: SETTINGS,
+      sdk: { files: fakeFiles(read, () => content), threads: { send } } as unknown as RenderSlotOptions["sdk"],
+    },
+  );
+  await within(slot.container).findByRole("heading", { name: "Lead board" });
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  return { slot, send };
+}
+
+/** The board's root: a click anywhere inside the board focuses it, so its key presses start there. */
+function boardRoot(slot: { container: HTMLElement }): HTMLElement {
+  return slot.container.querySelector<HTMLElement>(".lb-root")!;
+}
+
+function sentText(call: unknown[]): string {
+  return (call[0] as { input: { text: string }[] }).input[0]!.text;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(CHECKED + 3 * 60_000);
+  localStorage.clear();
+  sessionStorage.clear();
+  resetSentStores();
+  resetSoundStore();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("Open workspace stage (Step 2)", () => {
+  it("keeps the main canvas open by default with one focused card and hides dashboard panels", async () => {
+    const { slot } = await renderStage();
+    await slot.findByRole("article", { name: "Release Demo 1.2 to production" });
+    expect(slot.getAllByRole("article")).toHaveLength(1);
+    expect(slot.getByTestId("deck-pager").textContent).toContain("1 of 4 waiting");
+    // Dashboard panels stay tucked in the bottom corner drawers until opened.
+    expect(slot.queryByRole("region", { name: "Today" })).toBeNull();
+    expect(slot.queryByRole("region", { name: "Recent" })).toBeNull();
+    expect(slot.queryByRole("region", { name: "Done today" })).toBeNull();
+    expect(slot.getByTestId("corner-activity").textContent).toContain("Done today · 2");
+    expect(slot.getByTestId("corner-overview").textContent).toContain("3 projects");
+  });
+
+  it("navigates the card deck with Next, Previous, Arrow keys, and Put aside without sending anything", async () => {
+    const { slot, send } = await renderStage();
+    await slot.findByRole("article", { name: "Release Demo 1.2 to production" });
+
+    fireEvent.keyDown(boardRoot(slot), { key: "ArrowRight" });
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-tokens");
+    expect(slot.getByTestId("deck-pager").textContent).toContain("2 of 4 waiting");
+
+    fireEvent.keyDown(boardRoot(slot), { key: "ArrowLeft" });
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-release");
+
+    // Putting aside cycles the current card to the end of the local deck without answering it.
+    fireEvent.click(slot.getByRole("button", { name: "Put this decision aside" }));
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-tokens");
+    fireEvent.click(slot.getByRole("button", { name: "Previous decision" }));
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-release");
+    expect(slot.getByTestId("deck-pager").textContent).toContain("4 of 4 waiting");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("supports Cmd+1..9 option shortcuts and still requires confirmation on production cards", async () => {
+    const { slot, send } = await renderStage();
+    await slot.findByRole("article", { name: "Release Demo 1.2 to production" });
+
+    // Option 2 ("Release") on a production card MUST still open the confirmation dialog.
+    fireEvent.keyDown(boardRoot(slot), { key: "2", metaKey: true });
+    const dialog = await slot.findByRole("dialog");
+    expect(within(dialog).getByText("Production decision: send your answer?")).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    // On a non-urgent card, Cmd+2 sends the exact phrase directly.
+    fireEvent.keyDown(boardRoot(slot), { key: "ArrowRight" });
+    fireEvent.keyDown(boardRoot(slot), { key: "ArrowRight" });
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-copy");
+    fireEvent.keyDown(boardRoot(slot), { key: "1", metaKey: true });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sentText(send.mock.calls[0]!)).toBe("consent wording: short");
+  });
+
+  it("lets only the deck the user last used answer a window shortcut, on the card that deck shows (TYP-9146)", async () => {
+    const first = await renderStage();
+    const second = await renderStage();
+    const a = within(first.slot.container);
+    const b = within(second.slot.container);
+    await a.findByRole("article", { name: "Release Demo 1.2 to production" });
+    await b.findByRole("article", { name: "Release Demo 1.2 to production" });
+
+    // The user pages the first board to the tokens card, then the second board to the consent card, so the second
+    // board is the one in use; each shows a different non-urgent decision.
+    fireEvent.click(a.getByRole("button", { name: "Next decision" }));
+    fireEvent.click(b.getByRole("button", { name: "Next decision" }));
+    fireEvent.click(b.getByRole("button", { name: "Next decision" }));
+    expect(a.getByRole("article").dataset.decisionId).toBe("demo-tokens");
+    expect(b.getByRole("article").dataset.decisionId).toBe("demo-copy");
+
+    fireEvent.keyDown(b.getByRole("button", { name: "Next decision" }), { key: "1", metaKey: true });
+    await waitFor(() => expect(second.send).toHaveBeenCalledTimes(1));
+    expect(sentText(second.send.mock.calls[0]!)).toBe("consent wording: short");
+    expect(first.send).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("gives a shortcut pressed on one board's controls to that board alone (TYP-9146 final review)", async () => {
+    const first = await renderStage();
+    const second = await renderStage();
+    const a = within(first.slot.container);
+    const b = within(second.slot.container);
+    await a.findByRole("article", { name: "Release Demo 1.2 to production" });
+    await b.findByRole("article", { name: "Release Demo 1.2 to production" });
+    fireEvent.click(b.getByRole("button", { name: "Next decision" }));
+    fireEvent.click(b.getByRole("button", { name: "Next decision" }));
+    expect(b.getByRole("article").dataset.decisionId).toBe("demo-copy");
+
+    // Cmd+1 on the first board's Refresh button belongs to the first board and its production card.
+    const refresh = a.getByTestId("refresh-board");
+    refresh.focus();
+    fireEvent.keyDown(refresh, { key: "1", metaKey: true });
+    expect(await within(document.body).findByText("Production decision: send your answer?")).toBeTruthy();
+    expect(second.send).not.toHaveBeenCalled();
+    expect(first.send).not.toHaveBeenCalled();
+    fireEvent.click(within(document.body).getByRole("button", { name: "Cancel" }));
+
+    // Cmd+B there opens the first board's Workspace only.
+    fireEvent.keyDown(refresh, { key: "b", metaKey: true });
+    expect(await a.findByTestId("drawer-overview")).toBeTruthy();
+    expect(document.querySelectorAll('[data-testid="drawer-overview"]')).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector('[data-testid="drawer-overview"]')).toBeNull());
+  });
+
+  it("ignores a shortcut pressed outside every board, whatever board was used last (TYP-9146 narrow check)", async () => {
+    const first = await renderStage();
+    const second = await renderStage();
+    const a = within(first.slot.container);
+    const b = within(second.slot.container);
+    await a.findByRole("article", { name: "Release Demo 1.2 to production" });
+    await b.findByRole("article", { name: "Release Demo 1.2 to production" });
+    fireEvent.click(a.getByRole("button", { name: "Next decision" }));
+    fireEvent.click(b.getByRole("button", { name: "Next decision" }));
+    fireEvent.click(b.getByRole("button", { name: "Next decision" }));
+    fireEvent.click(a.getByTestId("corner-activity"));
+    await a.findByTestId("drawer-activity");
+    fireEvent.click(a.getByTestId("drawer-activity-backdrop"));
+    await waitFor(() => expect(a.queryByTestId("drawer-activity")).toBeNull());
+
+    // Focus then moves to a control outside both boards.
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "1", metaKey: true });
+    fireEvent.keyDown(outside, { key: "b", metaKey: true });
+    fireEvent.keyDown(window, { key: "1", metaKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(first.send).not.toHaveBeenCalled();
+    expect(second.send).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    outside.remove();
+  });
+
+  it("sends messages directly to the lead from the floating bottom composer without triggering card shortcuts", async () => {
+    const { slot, send } = await renderStage();
+    await slot.findByRole("article", { name: "Release Demo 1.2 to production" });
+
+    const input = slot.getByRole("textbox", { name: "Message the lead" }) as HTMLInputElement;
+    // Shortcuts while typing in the composer must not trigger deck actions.
+    fireEvent.keyDown(input, { key: "1", metaKey: true });
+    expect(slot.queryByRole("dialog")).toBeNull();
+
+    fireEvent.change(input, { target: { value: "Pause ROC merges for an hour" } });
+    fireEvent.submit(slot.getByTestId("lead-composer"));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sentText(send.mock.calls[0]!)).toBe("Pause ROC merges for an hour");
+    await waitFor(() => expect(input.value).toBe(""));
+  });
+
+  it("toggles Workspace overview with Cmd+B and closes drawers with Escape", async () => {
+    const { slot } = await renderStage();
+    await slot.findByRole("article");
+
+    fireEvent.keyDown(boardRoot(slot), { key: "b", metaKey: true });
+    expect(await slot.findByTestId("drawer-overview")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(slot.queryByTestId("drawer-overview")).toBeNull());
+
+    fireEvent.click(slot.getByTestId("corner-activity"));
+    expect(await slot.findByTestId("drawer-activity")).toBeTruthy();
+    fireEvent.click(slot.getByTestId("drawer-activity-backdrop"));
+    await waitFor(() => expect(slot.queryByTestId("drawer-activity")).toBeNull());
+  });
+
+  it("takes focus off the decision behind an open drawer and makes that decision inert (TYP-9146)", async () => {
+    const { slot } = await renderStage();
+    const card = await slot.findByRole("article", { name: "Release Demo 1.2 to production" });
+    const option = within(card).getAllByRole("button")[0]!;
+    option.focus();
+    expect(document.activeElement).toBe(option);
+
+    fireEvent.keyDown(option, { key: "b", metaKey: true });
+    const drawer = await slot.findByTestId("drawer-overview");
+    await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
+    expect(card.closest("[inert]")).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(slot.queryByTestId("drawer-overview")).toBeNull());
+    expect(slot.getByRole("article").closest("[inert]")).toBeNull();
+  });
+
+  it("keeps the composer's Send out of reach while Activity is open and returns focus on close", async () => {
+    const { slot } = await renderStage();
+    await slot.findByRole("article");
+    const input = slot.getByRole("textbox", { name: "Message the lead" });
+    fireEvent.change(input, { target: { value: "pending note" } });
+    const opener = slot.getByTestId("corner-activity");
+    opener.focus();
+    fireEvent.click(opener);
+    await slot.findByTestId("drawer-activity");
+    const sendButton = within(slot.getByTestId("lead-composer")).getByRole("button", { name: "Send" });
+    expect(sendButton.closest("[inert]")).not.toBeNull();
+    expect(input.closest("[inert]")).not.toBeNull();
+    expect(slot.getByTestId("refresh-board").closest("[inert]")).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(slot.queryByTestId("drawer-activity")).toBeNull());
+    expect(sendButton.closest("[inert]")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("shows a project's activity without other projects' completions (TYP-9146)", async () => {
+    const { slot } = await renderStage(clone(fixtureV2), "project/site");
+    await within(slot.container).findByRole("heading", { name: "Lead board" });
+    await waitFor(() => expect(slot.getByTestId("corner-activity")).toBeTruthy());
+    expect(slot.getByTestId("corner-activity").textContent).not.toContain("Done today");
+    fireEvent.click(slot.getByTestId("corner-activity"));
+    const drawer = within(await slot.findByTestId("drawer-activity"));
+    expect(drawer.getByText("Website deploy worker started")).toBeTruthy();
+    expect(drawer.queryByText("Demo staging accepted")).toBeNull();
+    expect(drawer.queryByText("Factory board feed merged")).toBeNull();
+  });
+
+  it("keeps Refresh usable when Cmd+B is pressed after a failed board read (TYP-9146 narrow check)", async () => {
+    const { slot } = await renderStage({ schema: 3, updatedAt: "2026-10-19T12:00:00.000Z" });
+    expect((await slot.findByRole("alert")).textContent).toContain("schema 3");
+    const refresh = slot.getByTestId("refresh-board");
+    refresh.focus();
+    fireEvent.keyDown(refresh, { key: "b", metaKey: true });
+    fireEvent.keyDown(window, { key: "Escape" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(slot.queryByTestId("drawer-overview")).toBeNull();
+    expect(refresh.closest("[inert]")).toBeNull();
+  });
+
+  it("renders a calm empty stage when no decisions are waiting", async () => {
+    const empty = clone(fixtureV2);
+    empty.decisions = [];
+    const { slot } = await renderStage(empty);
+    const emptyState = await slot.findByTestId("stage-empty");
+    expect(emptyState.textContent).toContain("All clear");
+    expect(emptyState.textContent).toContain("Nothing needs you right now.");
+    expect(slot.queryByRole("article")).toBeNull();
+  });
+});

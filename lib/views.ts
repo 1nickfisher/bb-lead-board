@@ -153,3 +153,9 @@ export function projectFromLocation(subPath: string, search: string): string | n
   }
   return candidate !== null && PROJECT_ID.test(candidate) ? candidate : null;
 }
+
+/** The Loops page: `loops`, with its 7-day review at `loops/review`. Null for any other sub-path. */
+export function loopsFromLocation(subPath: string): "loops" | "review" | null {
+  if (subPath === "loops") return "loops";
+  return subPath === "loops/review" ? "review" : null;
+}

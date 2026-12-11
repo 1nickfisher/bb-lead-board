@@ -213,6 +213,7 @@ export function IconButton({
   return (
     <span className="lb-tip" title={label}>
       <Button
+        type="button"
         variant="ghost"
         size="icon"
         className={`lb-icon-btn size-8 text-muted-foreground hover:text-foreground ${className ?? ""}`}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import panelFilter from "../fixtures/panel-filter.json";
 import { parseBoard, parseNeedsFeed, withNeedsFeed, type Board } from "./board";
 
 const card = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -75,5 +76,13 @@ describe("the panel shows what the needs feed lists", () => {
     expect(parseNeedsFeed("not json").ok).toBe(false);
     expect(parseNeedsFeed(JSON.stringify({ items: "no" })).ok).toBe(false);
     expect(parseNeedsFeed(JSON.stringify({})).ok).toBe(false);
+  });
+});
+
+describe("the panel filter agrees with the factory (fixtures/panel-filter.json, run by tests/test_panel_filter.py too)", () => {
+  it.each(panelFilter.cases)("$name", ({ decisions, feed: ids, shown }) => {
+    const base = board();
+    const whole = { ...base, decisions: decisions.map((d) => ({ ...base.decisions[0]!, ...d, needs: "needs" in d ? d.needs : undefined })) };
+    expect(withNeedsFeed(whole, feed(...ids)).decisions.map((d) => d.id)).toEqual(shown);
   });
 });

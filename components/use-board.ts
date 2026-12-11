@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSdk } from "@get-bb/plugin-sdk/app";
 import { parseBoard, parseNeedsFeed, withNeedsFeed, type Board } from "@/lib/board";
 import { POLL_INTERVAL_MS } from "@/lib/config";
+import { parseLoops, type LoopsFile } from "@/lib/loops";
 
 export interface BoardState {
   board: Board | null;
@@ -21,38 +22,52 @@ function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-/** Polls board.json and the needs feed beside it on the board host through bb's file API. */
-export function useBoard(hostId: string, path: string): BoardState {
+export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
+export interface StateFile<T> {
+  value: T | null;
+  /** Set when the latest read or parse failed; the last good value stays shown. */
+  error: string | null;
+  loading: boolean;
+  refresh(): void;
+}
+
+/**
+ * Polls files on a host through bb's file API and parses them together. Reads are
+ * gated on the files' sha, pause while the tab is hidden, and abort when superseded.
+ * `parse` must not change between renders; `failure` prefixes a read error.
+ */
+export function useStateFile<T>(
+  hostId: string,
+  paths: readonly string[],
+  parse: (contents: string[]) => ParseResult<T>,
+  failure: string,
+  enabled = true,
+): StateFile<T> {
   const sdk = useSdk();
-  const [board, setBoard] = useState<Board | null>(null);
+  const [value, setValue] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const lastSha = useRef<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
 
   const refresh = useCallback(() => {
+    if (!enabled) return;
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
-    const needsPath = `${path.slice(0, path.lastIndexOf("/") + 1)}needs.json`;
-    Promise.all([
-      sdk.files.read({ hostId, path, signal: controller.signal }),
-      sdk.files.read({ hostId, path: needsPath, signal: controller.signal }),
-    ])
-      .then(([file, needsFile]) => {
+    Promise.all(paths.map((path) => sdk.files.read({ hostId, path, signal: controller.signal })))
+      .then((files) => {
         if (controller.signal.aborted) return;
-        const sha = `${file.sha256}:${needsFile.sha256}`;
+        const sha = files.map((file) => file.sha256).join(":");
         if (sha !== lastSha.current) {
-          const parsed = parseBoard(decode(file.content, file.contentEncoding));
-          const needs = parseNeedsFeed(decode(needsFile.content, needsFile.contentEncoding));
-          if (!parsed.ok) {
-            setError(parsed.error);
-          } else if (!needs.ok) {
-            setError(needs.error);
-          } else {
+          const parsed = parse(files.map((file) => decode(file.content, file.contentEncoding)));
+          if (parsed.ok) {
             lastSha.current = sha;
-            setBoard(withNeedsFeed(parsed.board, needs.ids));
+            setValue(parsed.value);
             setError(null);
+          } else {
+            setError(parsed.error);
           }
         } else {
           setError(null);
@@ -60,17 +75,18 @@ export function useBoard(hostId: string, path: string): BoardState {
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
-        setError(`Can't read the board: ${message(cause)}`);
+        setError(`${failure}: ${message(cause)}`);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
-  }, [sdk, hostId, path]);
+  }, [sdk, hostId, paths, parse, failure, enabled]);
 
   useEffect(() => {
-    // A different board: never leave the old one clickable while the new one loads.
+    if (!enabled) return;
+    // A different file: never leave the old one clickable while the new one loads.
     lastSha.current = null;
-    setBoard(null);
+    setValue(null);
     setError(null);
     setLoading(true);
     refresh();
@@ -86,9 +102,33 @@ export function useBoard(hostId: string, path: string): BoardState {
       document.removeEventListener("visibilitychange", onVisible);
       inFlight.current?.abort();
     };
-  }, [refresh]);
+  }, [refresh, enabled]);
 
-  return { board, error, loading, refresh };
+  return { value, error, loading, refresh };
+}
+
+function parseBoardFiles([boardContent, needsContent]: string[]): ParseResult<Board> {
+  const parsed = parseBoard(boardContent!);
+  if (!parsed.ok) return parsed;
+  const needs = parseNeedsFeed(needsContent!);
+  return needs.ok ? { ok: true, value: withNeedsFeed(parsed.board, needs.ids) } : needs;
+}
+
+/** Polls board.json and the needs feed beside it on the board host. */
+export function useBoard(hostId: string, path: string): BoardState {
+  const paths = useMemo(() => [path, `${path.slice(0, path.lastIndexOf("/") + 1)}needs.json`], [path]);
+  const { value, error, loading, refresh } = useStateFile(hostId, paths, parseBoardFiles, "Can't read the board");
+  return { board: value, error, loading, refresh };
+}
+
+/** Polls loops.json beside the board; off (no reads) unless `enabled`. */
+export function useLoops(hostId: string, boardPath: string, enabled: boolean): StateFile<LoopsFile> {
+  const paths = useMemo(() => [`${boardPath.slice(0, boardPath.lastIndexOf("/") + 1)}loops.json`], [boardPath]);
+  return useStateFile(hostId, paths, parseLoopsFile, "Can't read loops.json", enabled);
+}
+
+function parseLoopsFile([content]: string[]): ParseResult<LoopsFile> {
+  return parseLoops(content!);
 }
 
 /** A clock that re-renders the "updated N min ago" label. */

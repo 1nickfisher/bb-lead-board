@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { experimental_usePluginId } from "@get-bb/plugin-sdk/app";
+import { experimental_usePluginId, useSdk } from "@get-bb/plugin-sdk/app";
 import type { Board, Decision } from "@/lib/board";
 import { sentStore, type SentMark } from "./sent-store";
 
@@ -20,4 +20,19 @@ export function useSentMarks(board: Board | null) {
   );
 
   return { store, markFor, inFlight: snapshot.inFlight };
+}
+
+/** Send text to the lead thread as Nick, queued if the lead is mid-turn. Throws if the send fails. */
+export function useSendText(leadThreadId: string) {
+  const sdk = useSdk();
+  return useCallback(
+    async (text: string) => {
+      await sdk.threads.send({
+        threadId: leadThreadId,
+        mode: "queue-if-active",
+        input: [{ type: "text", text, mentions: [] }],
+      });
+    },
+    [sdk, leadThreadId],
+  );
 }

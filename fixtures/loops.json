@@ -1,0 +1,1470 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-11-10T17:40:00Z",
+  "generatedBy": "factory loops snapshot",
+  "host": "host_synth03",
+  "intervalSeconds": 300,
+  "staleAfterSeconds": 600,
+  "week": {
+    "from": "2026-11-03T17:40:00Z",
+    "to": "2026-11-10T17:40:00Z"
+  },
+  "sources": [
+    {
+      "id": "bb-automations",
+      "machine": "bb server",
+      "route": "bb automation list",
+      "readAt": "2026-11-10T17:40:00Z",
+      "ok": true,
+      "verified": true,
+      "error": null
+    },
+    {
+      "id": "systemd:host_synth03",
+      "machine": "cloudroom3",
+      "route": "systemctl show",
+      "readAt": "2026-11-10T17:40:00Z",
+      "ok": true,
+      "verified": true,
+      "error": null
+    },
+    {
+      "id": "host-report:host_synth01",
+      "machine": "cloudroom1",
+      "route": "host report",
+      "readAt": "2026-11-10T17:40:00Z",
+      "ok": false,
+      "verified": true,
+      "error": "No report for 25 min"
+    },
+    {
+      "id": "host-report:host_synth02",
+      "machine": "cloudroom2",
+      "route": "host report",
+      "readAt": "2026-11-10T17:40:00Z",
+      "ok": true,
+      "verified": true,
+      "error": null
+    },
+    {
+      "id": "registry:host_synthmac",
+      "machine": "Mac",
+      "route": "registry",
+      "readAt": "2026-11-10T17:40:00Z",
+      "ok": true,
+      "verified": false,
+      "error": null
+    }
+  ],
+  "loops": [
+    {
+      "id": "timer:host_synth03:factory-train-roc",
+      "name": "ROC merge train",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "roc",
+      "priority": "P1",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 10 min",
+        "everySeconds": 660
+      },
+      "state": "failing",
+      "reason": "GitHub API rate limit (HTTP 403) on the last 4 runs",
+      "lastRun": {
+        "at": "2026-11-10T17:30:41Z",
+        "result": "failed",
+        "reason": "GitHub API rate limit (HTTP 403)",
+        "durationSeconds": 12,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T17:50:30Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 4,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1008,
+        "ok": 1004,
+        "failed": 4,
+        "skipped": 0,
+        "summary": "5 PRs landed",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "needs-you",
+        "reason": "Failing since 9:00"
+      },
+      "actions": [
+        "fix"
+      ],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "automation:auto_synthrocscan",
+      "name": "ROC nightly test scan",
+      "machine": {
+        "hostId": "host_synth01",
+        "name": "cloudroom1"
+      },
+      "kind": "automation",
+      "ownerProject": "roc",
+      "priority": "P3",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Daily 2:00",
+        "everySeconds": 90000
+      },
+      "state": "paused",
+      "reason": "bb paused it after 3 failures: no project source on this host",
+      "lastRun": {
+        "at": "2026-11-08T10:01:35Z",
+        "result": "failed",
+        "reason": "HTTP 409: no project source configured for this host",
+        "durationSeconds": 0,
+        "thread": null
+      },
+      "nextRun": {
+        "at": null,
+        "status": "none"
+      },
+      "consecutiveFailures": 3,
+      "failuresFrom": "runs",
+      "paused": {
+        "is": true,
+        "by": "bb",
+        "reason": "Paused after 3 consecutive failures",
+        "since": "2026-11-08T10:01:35Z"
+      },
+      "week": {
+        "runs": 3,
+        "ok": 0,
+        "failed": 3,
+        "skipped": 0,
+        "summary": null,
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "needs-you",
+        "reason": "Paused by bb since Sun 2:01"
+      },
+      "actions": [
+        "resume",
+        "fix"
+      ],
+      "links": [],
+      "sources": [
+        "bb-automations"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-expedite",
+      "name": "Expediter",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P2",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 30 min",
+        "everySeconds": 1860
+      },
+      "state": "paused",
+      "reason": "Paused by the lead for the bb load test",
+      "lastRun": {
+        "at": "2026-11-10T14:30:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 41,
+        "thread": null
+      },
+      "nextRun": {
+        "at": null,
+        "status": "none"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": true,
+        "by": "lead",
+        "reason": "bb load test",
+        "since": "2026-11-10T15:00:00Z"
+      },
+      "week": {
+        "runs": 318,
+        "ok": 318,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "6 stalls flagged",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "needs-you",
+        "reason": "Paused since 7:00"
+      },
+      "actions": [
+        "resume"
+      ],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "automation:auto_synthkaizen",
+      "name": "Kaizen scan (bb)",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "automation",
+      "ownerProject": "factory",
+      "priority": "P3",
+      "priorityFrom": "default",
+      "schedule": {
+        "words": "Daily 3:00",
+        "everySeconds": 90000
+      },
+      "state": "failing",
+      "reason": "Runs twice: the cloudroom3 kaizen timer runs it too",
+      "lastRun": {
+        "at": "2026-11-10T11:00:04Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 380,
+        "thread": "thr_synthkz02"
+      },
+      "nextRun": {
+        "at": "2026-11-11T11:00:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "runs",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 2,
+        "ok": 2,
+        "failed": 0,
+        "skipped": 0,
+        "summary": null,
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "needs-you",
+        "reason": "Duplicate of the kaizen timer"
+      },
+      "actions": [
+        "fix"
+      ],
+      "links": [],
+      "sources": [
+        "bb-automations"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": "timer:host_synth03:factory-kaizen"
+    },
+    {
+      "id": "timer:host_synth03:factory-ci-watch",
+      "name": "CI watch",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P1",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 10 min",
+        "everySeconds": 660
+      },
+      "state": "running",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:40:12Z",
+        "result": "running",
+        "reason": null,
+        "durationSeconds": null,
+        "thread": null
+      },
+      "nextRun": {
+        "at": null,
+        "status": "after-current-run"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1008,
+        "ok": 1008,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "2 red-CI issues opened",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-stall-check",
+      "name": "Stall check",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P2",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 10 min",
+        "everySeconds": 660
+      },
+      "state": "running",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:40:03Z",
+        "result": "running",
+        "reason": null,
+        "durationSeconds": null,
+        "thread": null
+      },
+      "nextRun": {
+        "at": null,
+        "status": "after-current-run"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1008,
+        "ok": 1007,
+        "failed": 1,
+        "skipped": 0,
+        "summary": "1 stall recovered",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth01:factory-clyde",
+      "name": "Clyde poller",
+      "machine": {
+        "hostId": "host_synth01",
+        "name": "cloudroom1"
+      },
+      "kind": "timer",
+      "ownerProject": "roc",
+      "priority": "P1",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 5 min",
+        "everySeconds": 600
+      },
+      "state": "unknown",
+      "reason": "cloudroom1 hasn't reported for 25 min",
+      "lastRun": {
+        "at": null,
+        "result": "unknown",
+        "reason": null,
+        "durationSeconds": null,
+        "thread": null
+      },
+      "nextRun": {
+        "at": null,
+        "status": "unknown"
+      },
+      "consecutiveFailures": null,
+      "failuresFrom": null,
+      "paused": {
+        "is": null,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": null,
+      "review": {
+        "state": "needs-you",
+        "reason": "No report since 9:15"
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "host-report:host_synth01"
+      ],
+      "observedAt": null,
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth01:factory-capacity",
+      "name": "Capacity sample",
+      "machine": {
+        "hostId": "host_synth01",
+        "name": "cloudroom1"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P4",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every minute",
+        "everySeconds": 120
+      },
+      "state": "unknown",
+      "reason": "cloudroom1 hasn't reported for 25 min",
+      "lastRun": {
+        "at": null,
+        "result": "unknown",
+        "reason": null,
+        "durationSeconds": null,
+        "thread": null
+      },
+      "nextRun": {
+        "at": null,
+        "status": "unknown"
+      },
+      "consecutiveFailures": null,
+      "failuresFrom": null,
+      "paused": {
+        "is": null,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": null,
+      "review": {
+        "state": "needs-you",
+        "reason": "No report since 9:15"
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "host-report:host_synth01"
+      ],
+      "observedAt": null,
+      "duplicateOf": null
+    },
+    {
+      "id": "launchd:host_synthmac:com.example.inbox-ops",
+      "name": "Inbox Ops",
+      "machine": {
+        "hostId": "host_synthmac",
+        "name": "Mac"
+      },
+      "kind": "launchd",
+      "ownerProject": "sccc-ops",
+      "priority": "P3",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Not reported",
+        "everySeconds": null
+      },
+      "state": "unknown",
+      "reason": "The Mac doesn't report loops yet",
+      "lastRun": null,
+      "nextRun": {
+        "at": null,
+        "status": "unknown"
+      },
+      "consecutiveFailures": null,
+      "failuresFrom": null,
+      "paused": {
+        "is": null,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": null,
+      "review": null,
+      "actions": [],
+      "links": [],
+      "sources": [
+        "registry:host_synthmac"
+      ],
+      "observedAt": null,
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-uptime",
+      "name": "Uptime",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P1",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 10 min",
+        "everySeconds": 660
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:30:32Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 9,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T17:40:47Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1008,
+        "ok": 1008,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "All 14 endpoints up",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-board-refresh",
+      "name": "Board refresh",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P1",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 5 min",
+        "everySeconds": 330
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:40:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 1,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T17:45:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 2016,
+        "ok": 2016,
+        "failed": 0,
+        "skipped": 0,
+        "summary": null,
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-loops",
+      "name": "Loops snapshot",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P2",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 5 min",
+        "everySeconds": 330
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:40:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 4,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T17:45:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 2016,
+        "ok": 2016,
+        "failed": 0,
+        "skipped": 0,
+        "summary": null,
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-security-reports",
+      "name": "Security reports",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P2",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Hourly",
+        "everySeconds": 3720
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:00:36Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 2,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T18:00:54Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 168,
+        "ok": 168,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "2 reports attached",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-tidy",
+      "name": "Tidy",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P2",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Hourly",
+        "everySeconds": 3720
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:00:20Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 95,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T18:00:41Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 168,
+        "ok": 168,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "31 threads archived",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-creds",
+      "name": "Credential expiry",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P2",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Mondays 1:00",
+        "everySeconds": 604860
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-09T09:00:53Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 6,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-16T09:00:40Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1,
+        "ok": 1,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "Nothing expires in 30 days",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-security-review",
+      "name": "Security review",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P2",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Mondays 1:30",
+        "everySeconds": 604860
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-09T09:30:20Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 840,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-16T09:30:11Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1,
+        "ok": 1,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "3 projects reviewed",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-kaizen",
+      "name": "Kaizen scan",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P3",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Daily 3:00",
+        "everySeconds": 90000
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T11:00:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 402,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-11T11:00:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 7,
+        "ok": 7,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "4 issues filed",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "automation:auto_synthvelocity",
+      "name": "Velocity audit",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "automation",
+      "ownerProject": "factory",
+      "priority": "P3",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Daily 3:30",
+        "everySeconds": 90000
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T11:30:02Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 470,
+        "thread": "thr_synthva07"
+      },
+      "nextRun": {
+        "at": "2026-11-11T11:30:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "runs",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 7,
+        "ok": 7,
+        "failed": 0,
+        "skipped": 0,
+        "summary": null,
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [
+        {
+          "label": "Last run",
+          "href": "thread:thr_synthva07"
+        }
+      ],
+      "sources": [
+        "bb-automations"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-obsidian-digest",
+      "name": "Obsidian digest",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P3",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Daily 2:00",
+        "everySeconds": 90000
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T10:00:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 61,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-11T10:00:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 7,
+        "ok": 7,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "7 notes staged",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-nightly-update",
+      "name": "Nightly update",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P3",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Daily 4:00",
+        "everySeconds": 90000
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T12:00:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 174,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-11T12:00:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 7,
+        "ok": 7,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "bb updated twice",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-cleanup",
+      "name": "Cleanup proposals",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P4",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Mondays 2:00",
+        "everySeconds": 604860
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-09T10:00:07Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 230,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-16T10:00:31Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1,
+        "ok": 1,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "12 proposals",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "automation:auto_synthaiscan",
+      "name": "Weekly AI scan",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "automation",
+      "ownerProject": "factory",
+      "priority": "P4",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Mondays 7:00",
+        "everySeconds": 604860
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-09T15:00:03Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 280,
+        "thread": "thr_synthai02"
+      },
+      "nextRun": {
+        "at": "2026-11-16T15:00:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "runs",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1,
+        "ok": 1,
+        "failed": 0,
+        "skipped": 0,
+        "summary": null,
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [
+        {
+          "label": "Last run",
+          "href": "thread:thr_synthai02"
+        }
+      ],
+      "sources": [
+        "bb-automations"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth02:factory-capacity",
+      "name": "Capacity sample",
+      "machine": {
+        "hostId": "host_synth02",
+        "name": "cloudroom2"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P4",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every minute",
+        "everySeconds": 120
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:40:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 3,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T17:41:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 2016,
+        "ok": 2016,
+        "failed": 0,
+        "skipped": 0,
+        "summary": null,
+        "observed": "snapshot"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "host-report:host_synth02"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "timer:host_synth03:factory-capacity",
+      "name": "Capacity sample",
+      "machine": {
+        "hostId": "host_synth03",
+        "name": "cloudroom3"
+      },
+      "kind": "timer",
+      "ownerProject": "factory",
+      "priority": "P4",
+      "priorityFrom": "registry",
+      "schedule": {
+        "words": "Every 5 min",
+        "everySeconds": 330
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-10T17:40:00Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 5,
+        "thread": null
+      },
+      "nextRun": {
+        "at": "2026-11-10T17:45:00Z",
+        "status": "scheduled"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "snapshot-history",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 2016,
+        "ok": 2016,
+        "failed": 0,
+        "skipped": 0,
+        "summary": null,
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "systemd:host_synth03"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    },
+    {
+      "id": "automation:auto_synthretry1",
+      "name": "Deferred publish retry",
+      "machine": {
+        "hostId": "host_synth02",
+        "name": "cloudroom2"
+      },
+      "kind": "automation",
+      "ownerProject": "sccc-link",
+      "priority": "P4",
+      "priorityFrom": "default",
+      "schedule": {
+        "words": "Once",
+        "everySeconds": null
+      },
+      "state": "healthy",
+      "reason": null,
+      "lastRun": {
+        "at": "2026-11-07T23:57:09Z",
+        "result": "ok",
+        "reason": null,
+        "durationSeconds": 310,
+        "thread": "thr_synthrt01"
+      },
+      "nextRun": {
+        "at": null,
+        "status": "none"
+      },
+      "consecutiveFailures": 0,
+      "failuresFrom": "runs",
+      "paused": {
+        "is": false,
+        "by": null,
+        "reason": null,
+        "since": null
+      },
+      "week": {
+        "runs": 1,
+        "ok": 1,
+        "failed": 0,
+        "skipped": 0,
+        "summary": "Ran once",
+        "observed": "scheduler"
+      },
+      "review": {
+        "state": "done",
+        "reason": null
+      },
+      "actions": [],
+      "links": [],
+      "sources": [
+        "bb-automations"
+      ],
+      "observedAt": "2026-11-10T17:40:00Z",
+      "duplicateOf": null
+    }
+  ],
+  "duplicates": [
+    {
+      "kind": "merged",
+      "records": [
+        "registry:factory-clyde@host_synth01",
+        "host-report:host_synth01:factory-clyde.timer"
+      ],
+      "kept": "timer:host_synth01:factory-clyde",
+      "reason": "Declared in factory.json and reported by cloudroom1"
+    },
+    {
+      "kind": "conflict",
+      "records": [
+        "automation:auto_synthkaizen",
+        "timer:host_synth03:factory-kaizen"
+      ],
+      "kept": "timer:host_synth03:factory-kaizen",
+      "reason": "Same job scheduled by bb and by a timer"
+    }
+  ]
+}
