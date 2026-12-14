@@ -38,7 +38,7 @@ export function useDraft(draftKey: string): [string, (update: (previous: string)
   return [value, update];
 }
 
-/** Add dictated text to a draft, on a new line when the draft already has text. */
-export function appendText(draft: string, text: string): string {
-  return draft.trim() === "" ? text : `${draft.replace(/\s+$/, "")}\n${text}`;
+/** Add dictated text to a draft, after the separator (a new line by default) when the draft already has text. */
+export function appendText(draft: string, text: string, separator = "\n"): string {
+  return draft.trim() === "" ? text : `${draft.replace(/\s+$/, "")}${separator}${text}`;
 }

@@ -284,6 +284,74 @@ describe("per-card voice", () => {
     Reflect.deleteProperty(navigator, "mediaDevices");
   });
 
+  describe("lead composer dictation", () => {
+    class FakeRecorder {
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(readonly stream: unknown) {}
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["voice"]) });
+        this.onstop?.();
+      }
+    }
+
+    beforeEach(() => {
+      vi.stubGlobal("MediaRecorder", FakeRecorder);
+      const stream = { getTracks: () => [{ stop: vi.fn() }] };
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn(async () => stream) } });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    });
+
+    async function dictate(composer: ReturnType<typeof within>) {
+      await act(async () => {
+        fireEvent.pointerDown(composer.getByRole("button", { name: "Hold to dictate a message to the lead" }));
+      });
+      fireEvent.pointerUp(await composer.findByRole("button", { name: /Recording/ }));
+      await composer.findByRole("button", { name: "Hold to dictate a message to the lead" });
+    }
+
+    it("shows exactly what it sends after typed then dictated text (TYP-9483)", async () => {
+      const { slot, send } = await renderPanel({ voice: true, transcribe: "check staging" });
+      const composer = within(slot.getByTestId("lead-composer"));
+      const input = composer.getByRole("textbox", { name: "Message the lead" }) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "Please" } });
+      await dictate(composer);
+      await waitFor(() => expect(input.value).toContain("check staging"));
+      const shown = input.value;
+      fireEvent.submit(slot.getByTestId("lead-composer"));
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(sentText(send.mock.calls[0]!)).toBe(shown);
+      expect(shown).toBe("Please check staging");
+    });
+
+    it("keeps a newer dictated draft when an earlier send completes (TYP-9379)", async () => {
+      const { slot, send } = await renderPanel({ voice: true, transcribe: "and the follow-up" });
+      let finish = () => {};
+      send.mockImplementationOnce(
+        () => new Promise((resolve) => (finish = () => resolve({ ok: true as const, delivery: "sent" as const }))),
+      );
+      const composer = within(slot.getByTestId("lead-composer"));
+      const input = composer.getByRole("textbox", { name: "Message the lead" }) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "First note" } });
+      fireEvent.submit(slot.getByTestId("lead-composer"));
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      await dictate(composer);
+      await waitFor(() => expect(input.value).toContain("and the follow-up"));
+      await act(async () => finish());
+      await waitFor(() => expect(input.disabled).toBe(false));
+      expect(sentText(send.mock.calls[0]!)).toBe("First note");
+      expect(input.value).toBe("and the follow-up");
+    });
+  });
+
   it("keeps the header's Read aloud and Hold to talk as icons with tooltips", async () => {
     vi.stubGlobal("MediaRecorder", class {});
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn() } });

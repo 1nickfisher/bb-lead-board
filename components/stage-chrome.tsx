@@ -31,7 +31,10 @@ export function LeadComposer({
     setSending(true);
     try {
       await onSend(trimmed);
-      setText("");
+      // Dictation can add to the draft while the send is pending; clear only what was sent (TYP-9379).
+      setText((current) =>
+        current.trim().startsWith(trimmed) ? current.trim().slice(trimmed.length).trimStart() : current,
+      );
       toast.success("Sent to the lead");
     } catch (cause) {
       toast.error(`Not sent: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -64,7 +67,8 @@ export function LeadComposer({
       {voice ? (
         <HoldToTalkButton
           label="Hold to dictate a message to the lead"
-          onText={(spoken) => setText((prev) => appendText(prev, spoken))}
+          // A single-line input cannot show a newline, so dictation joins with a space (TYP-9483).
+          onText={(spoken) => setText((prev) => appendText(prev, spoken, " "))}
         />
       ) : null}
       <Button type="submit" size="sm" variant="secondary" disabled={sending || text.trim().length === 0}>
