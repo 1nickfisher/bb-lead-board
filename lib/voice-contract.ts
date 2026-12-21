@@ -31,13 +31,29 @@ const refreshOutput = z.union([
   z.object({ ok: z.literal(false), reason: z.string(), retryInMs: z.number().nullable() }).strict(),
 ]);
 
+const startGeminiCall = {
+  input: z.object({}).strict(),
+  output: z.discriminatedUnion("ok", [
+    z.object({
+      ok: z.literal(true),
+      url: z.string().regex(/^wss:\/\/[a-z0-9-]+\.livekit\.cloud\/?$/i),
+      room: z.string().regex(/^factory-gemini-[a-f0-9]{32}$/),
+      token: z.string().min(1),
+    }).strict(),
+    z.object({ ok: z.literal(false), reason: z.string() }).strict(),
+  ]),
+};
+export type GeminiCallResult = z.infer<typeof startGeminiCall.output>;
+
 export const hostContract = defineRpcContract({
+  startGeminiCall,
   speak: { input: speakInput, output: speakOutput },
   status: { input: z.object({}).strict(), output: statusOutput },
   refreshBoard: { input: hostRefreshInput, output: hostRefreshOutput },
 });
 
 export const serverContract = defineRpcContract({
+  startGeminiCall,
   speak: { input: speakInput, output: speakOutput },
   voiceStatus: { input: z.object({}).strict(), output: statusOutput },
   refreshBoard: { input: refreshInput, output: refreshOutput },

@@ -1,6 +1,6 @@
 // Centered single-card deck for the open workspace stage: one decision in focus
 // at a time, with a quiet pager, local put-aside, and keyboard shortcuts.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, type Ref, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { canSend, type Board, type Decision } from "@/lib/board";
 import { projectName, sortDecisions } from "@/lib/views";
@@ -27,6 +27,7 @@ export function DecisionDeck({
   handlers,
   shortcutOwner,
   shortcutsEnabled = true,
+  stepRef,
 }: {
   board: Board;
   decisions: Decision[];
@@ -37,6 +38,7 @@ export function DecisionDeck({
   shortcutOwner: symbol;
   /** Disable deck keyboard shortcuts while a drawer or modal is open. */
   shortcutsEnabled?: boolean;
+  stepRef?: Ref<{ step(delta: number): void }>;
 }) {
   // Ordered ids pushed to the back of the deck in this session (never dismisses or answers).
   const [asideIds, setAsideIds] = useState<string[]>([]);
@@ -81,6 +83,8 @@ export function DecisionDeck({
     },
     [ordered, activeIndex],
   );
+
+  useImperativeHandle(stepRef, () => ({ step }), [step]);
 
   const putAside = useCallback(() => {
     if (!current || ordered.length <= 1) return;

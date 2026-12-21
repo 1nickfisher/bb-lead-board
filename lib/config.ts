@@ -34,6 +34,7 @@ export interface BoardConfig {
   path: string | null;
   leadThreadId: string | null;
   voice: boolean;
+  geminiLive: boolean;
   /** Required settings that are unset or invalid, in display order. */
   missing: SettingKey[];
 }
@@ -62,5 +63,5 @@ export function resolveConfig(values: Record<string, unknown> | undefined): Boar
   if (hostId === null) missing.push("boardHostId");
   if (path === null) missing.push("boardPath");
   if (leadThreadId === null) missing.push("leadThreadId");
-  return { hostId, path, leadThreadId, voice: v.voice === true, missing };
+  return { hostId, path, leadThreadId, voice: v.voice === true, geminiLive: v.voice === true && v.geminiLive === true, missing };
 }

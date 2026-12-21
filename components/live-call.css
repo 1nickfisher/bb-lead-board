@@ -1,0 +1,36 @@
+.lb-live-call {
+  color: var(--foreground);
+  font: inherit;
+  min-width: 0;
+}
+.lb-live-call[data-active="true"] {
+  width: min(100%, 36rem);
+}
+.lb-live-consent,
+.lb-live-bar {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .16);
+}
+.lb-live-consent {
+  width: min(36rem, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.lb-live-consent p { margin: 7px 0 12px; color: var(--muted-foreground); }
+.lb-live-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.lb-live-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.lb-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary, currentColor); }
+.lb-live-time { margin-left: auto; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.lb-live-error { color: var(--destructive); font-size: 12px; margin: 4px 0 0; }
+.lb-live-call audio { display: none; }

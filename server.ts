@@ -33,6 +33,18 @@ export const settingDescriptors = {
     description: "Thread that receives the phrase when you tap an option.",
     experimental_schema: z.string().refine(isThreadId, "Use a thread id such as thr_abc123."),
   },
+  leadHome: {
+    type: "boolean",
+    label: "Open the Lead board at startup",
+    description: "Use the Lead board when bb opens at Home. Direct links and New thread stay available.",
+    default: true,
+  },
+  geminiLive: {
+    type: "boolean",
+    label: "Gemini 4 Live pilot",
+    description: "Allow calls from the Lead board through the dedicated LiveKit worker. Voice controls must be on.",
+    default: false,
+  },
   voice: {
     type: "boolean",
     label: "Voice controls",
@@ -53,7 +65,23 @@ export default async function plugin(bb: BbPluginApi) {
   const NO_ANSWER = "the board host did not answer";
   const limiter = new RefreshLimiter(REFRESH_INTERVAL_MS);
 
+  // A join grant is personal. Never coalesce simultaneous attempts into one room.
+  let nextCallAt = 0;
   bb.rpc.register(serverContract, {
+    startGeminiCall: async (_, context) => {
+      const { boardHostId, leadThreadId, voice, geminiLive } = await settings.get();
+      if (context.experimental_caller.kind !== "client" || !voice || !geminiLive ||
+          !isHostId(boardHostId) || !isThreadId(leadThreadId)) {
+        return { ok: false as const, reason: "Enable the Gemini 4 Live pilot in Lead board settings." };
+      }
+      if (Date.now() < nextCallAt) return { ok: false as const, reason: "Wait a few seconds before calling again." };
+      nextCallAt = Date.now() + 5_000;
+      try {
+        return await host.call("startGeminiCall", {}, { hostId: boardHostId, timeoutMs: 15_000 });
+      } catch {
+        return { ok: false as const, reason: NO_ANSWER };
+      }
+    },
     speak: async ({ text }) => {
       const hostId = await boardHost();
       if (hostId === null) return { ok: false as const, reason: NOT_SET };

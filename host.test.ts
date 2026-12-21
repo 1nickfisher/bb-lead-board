@@ -107,3 +107,31 @@ describe("host entry", () => {
     await host.experimental_dispose();
   });
 });
+
+describe("desktop LiveKit grant", () => {
+  it("creates a fresh, narrowly scoped room for each request", async () => {
+    const { TokenVerifier } = await import("livekit-server-sdk");
+    const secret = "synthetic-test-secret-".repeat(3);
+    writeFileSync(envFile, `LIVEKIT_URL=wss://fixture.livekit.cloud\nLIVEKIT_API_KEY=test\nLIVEKIT_API_SECRET=${secret}\n`);
+    const host = await harness();
+    const grant = async () => await host.experimental_call("startGeminiCall", {}) as {ok: boolean; room: string; token: string};
+    const first = await grant();
+    expect(first.ok).toBe(true);
+    expect(first.room).toMatch(/^factory-gemini-[0-9a-f]{32}$/);
+    expect((await grant()).room).not.toEqual(first.room);
+    const claims = await new TokenVerifier("test", secret).verify(first.token);
+    expect(claims).toMatchObject({
+      sub: "factory-desktop",
+      video: { roomJoin: true, room: first.room, canPublishSources: ["microphone"], canPublishData: false, canSubscribe: true },
+      roomConfig: { maxParticipants: 2, agents: [{agentName: "factory-gemini"}] },
+    });
+    expect(JSON.parse(Buffer.from(first.token.split(".")[1]!, "base64url").toString()).exp).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + 90);
+  });
+  it("fails closed for a missing or unexpected LiveKit service", async () => {
+    const host = await harness();
+    for (const url of ["", "wss://fixture.livekit.cloud.other.test"]) {
+      writeFileSync(envFile, `LIVEKIT_URL=${url}\nLIVEKIT_API_KEY=test\nLIVEKIT_API_SECRET=synthetic-test-secret\n`);
+      expect(await host.experimental_call("startGeminiCall", {})).toMatchObject({ok: false});
+    }
+  });
+});

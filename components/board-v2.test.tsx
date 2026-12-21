@@ -30,7 +30,7 @@ function fakeSdk(board: unknown) {
     sizeBytes: host.content.length,
   }));
   const send = vi.fn(async (_args: unknown) => ({ ok: true as const, delivery: "sent" as const }));
-  return { host, read, send, sdk: { files: fakeFiles(read, () => host.content), threads: { send } } as unknown as RenderSlotOptions["sdk"] };
+  return { host, read, send, sdk: { files: fakeFiles(read, () => host.content), threads: { send, timeline: async () => ({rows: []}) } } as unknown as RenderSlotOptions["sdk"] };
 }
 
 type Slot = Awaited<ReturnType<typeof renderPanel>>["slot"];

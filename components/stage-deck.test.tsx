@@ -31,7 +31,7 @@ async function renderStage(board: unknown = clone(fixtureV2), subPath = "") {
     { subPath },
     {
       settings: SETTINGS,
-      sdk: { files: fakeFiles(read, () => content), threads: { send } } as unknown as RenderSlotOptions["sdk"],
+      sdk: { files: fakeFiles(read, () => content), threads: { send, timeline: async () => ({rows: []}) } } as unknown as RenderSlotOptions["sdk"],
     },
   );
   await within(slot.container).findByRole("heading", { name: "Lead board" });

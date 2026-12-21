@@ -16,11 +16,20 @@ with the lead by polling it every 20 seconds.
 
 ## Views (schema 2)
 
-- **Home:** the project list, a stats
-  strip (waiting on you, merged and released today, reviews, workers
-  running), the launch gauges, **Needs you now**, **Recent** and a done-today
-  strip. A schema 1 board shows Needs you now, Coming up, In flight and Done
-  today, as before.
+- **Home** puts a focused message box below a single decision and a short
+  conversation preview. Activity and Projects open on demand. The full
+  thread remains available for tool activity, long history and delivery
+  checks. Opening a blank bb Home window goes to this page once. A specific
+  thread, project or deep link takes precedence. New thread stays available.
+- **Call** is optional on the standalone board. The user confirms before
+  the host mints a 90-second, microphone-only join grant for a fresh room.
+  The dedicated `factory-gemini` worker uses LiveKit Inference
+  [Gemini 4 Live](https://docs.livekit.io/agents/models/realtime/gemini/).
+  Only after agent readiness does bb request the mic. Calls are billable,
+  last at most 15 minutes, and end when leaving the board. The worker can
+  navigate, read a fresh needs count and offer a request draft. Use draft
+  inserts editable text. Send marks the request with `[voice relay]` so it
+  cannot authorize an approval. See `brain/GEMINI_LIVE.md` in bb-voice.
 - **Project list:** collapsed by default to one line, such as "12 projects ·
   2 need you · 1 blocked" (blocked: a project with a blocked in-flight item).
   It opens on click or tap and remembers open or closed for the window
@@ -176,6 +185,8 @@ neither polls nor sends anything.
 | `boardPath` | `/path/to/board.json` | Absolute path on that host |
 | `leadThreadId` | `thr_…` | Thread that receives option phrases |
 | `voice` | `false` (default) | Show the voice controls |
+| `leadHome` | `true` (default) | Open the board once on a bare Home startup |
+| `geminiLive` | `false` (default) | Enable Call when voice is enabled and the dedicated worker is installed |
 
 ## Develop
 

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { runBoardRefresh } from "./lib/board-refresh";
 import { cartesiaRequest, loadCartesiaConfig } from "./lib/cartesia";
+import { startGeminiCall } from "./lib/gemini-room";
 import { hostContract } from "./lib/voice-contract";
 
 const NO_VOICE = "bb-voice has no Cartesia key or voice id on this host";
@@ -24,6 +25,7 @@ async function prune(dir: string): Promise<void> {
 export default experimental_defineHostEntry({
   contract: hostContract,
   handlers: {
+    startGeminiCall,
     refreshBoard: async ({ boardPath }, context) => runBoardRefresh(boardPath, context.signal),
     status: async () => ((await loadCartesiaConfig()) ? { available: true, reason: null } : { available: false, reason: NO_VOICE }),
     speak: async ({ text }, context) => {

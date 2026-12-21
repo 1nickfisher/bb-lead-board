@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server";
 
-async function serve(settings: Record<string, string>, answer: (method: string, input: unknown) => unknown) {
+async function serve(settings: Record<string, string | boolean>, answer: (method: string, input: unknown) => unknown) {
   const callHostRpc = vi.fn(async ({ method, input }: { method: string; input: unknown; hostId: string }) =>
     answer(method, input),
   );
@@ -133,5 +133,29 @@ describe("board refresh rpc", () => {
       retryInMs: null,
     });
     expect(callHostRpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("Gemini Live pilot", () => {
+  const settings = { ...CONFIGURED, voice: true, geminiLive: true };
+  it("requires an enabled client and refuses any room or identity supplied by a caller", async () => {
+    for (const values of [CONFIGURED, {...settings, voice: false}, {...settings, leadThreadId: ""}]) {
+      const { harness, callHostRpc } = await serve(values, () => null);
+      expect(await harness.behavior.callRpc("startGeminiCall", {})).toMatchObject({ok: false});
+      expect(callHostRpc).not.toHaveBeenCalled();
+    }
+    const { harness, callHostRpc } = await serve(settings, () => null);
+    expect(await harness.behavior.callRpc("startGeminiCall", {}, { experimental_caller: { kind: "plugin", pluginId: "other" } })).toMatchObject({ ok: false });
+    await expect(harness.behavior.callRpc("startGeminiCall", {room: "other"})).rejects.toThrow();
+    expect(callHostRpc).not.toHaveBeenCalled();
+  });
+  it("forwards only to the configured host and never shares a grant with a concurrent call", async () => {
+    const response = { ok: true, url: "wss://fixture.livekit.cloud", room: "factory-gemini-" + "e".repeat(32), token: "fixture" };
+    const { harness, callHostRpc } = await serve(settings, () => response);
+    const calls = await Promise.all([1,2].map(() => harness.behavior.callRpc("startGeminiCall", {})));
+    expect(calls).toContainEqual(response);
+    expect(calls).toContainEqual(expect.objectContaining({ok: false}));
+    expect(callHostRpc).toHaveBeenCalledTimes(1);
+    expect(callHostRpc).toHaveBeenCalledWith(expect.objectContaining({method: "startGeminiCall", input: {}, hostId: CONFIGURED.boardHostId}));
   });
 });

@@ -32,6 +32,8 @@ import { freshness } from "@/lib/freshness";
 import { loopsFromLocation, projectFromLocation, projectName, projectSlice } from "@/lib/views";
 import type { serverContract } from "@/lib/voice-contract";
 import { BoardHostContext } from "./board-link";
+import { useLeadConversation } from "./lead-conversation";
+import { LiveCall } from "./live-call";
 import { DecisionDeck } from "./decision-deck";
 import { Glyph } from "./glyphs";
 import {
@@ -102,7 +104,7 @@ export function LeadBoard({ view }: Partial<PluginThreadPanelProps> & { view?: V
     );
   }
   if (view?.loops) return <LoopsPage config={config} screen={view.loops} onNavigate={view.setLoops} />;
-  return <LoadedBoard config={config} view={view} />;
+  return <LoadedBoard key={[config.hostId, config.path, config.leadThreadId].join(":")} config={config} view={view} />;
 }
 
 /** The pending choice, if the board still asks exactly that question. */
@@ -117,6 +119,11 @@ function liveChoice(board: Board | null, choice: PendingChoice | null): PendingC
 }
 
 function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl }) {
+  const page = view !== undefined;
+  const conversation = useLeadConversation(config.leadThreadId, page);
+  const [callActive, setCallActive] = useState(false);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const deck = useRef<{ step(delta: number): void }>(null);
   const [localProject, setLocalProject] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const project = view ? view.project : localProject;
@@ -220,7 +227,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
     onChoose: choose,
     onExplain: explain,
     onSendText: sendText,
-    voice: config.voice,
+    voice: config.voice && !callActive,
     highlighted,
   };
   const fresh = board ? freshness(board, now) : null;
@@ -238,11 +245,12 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
       }
     : undefined;
 
+  const welcome = page && board !== null && !visibleDecisions.length && !conversation.hasMessages;
   const content = (
     <BoardHostContext.Provider value={config.hostId}>
     <div
       ref={root}
-      className="lb lb-root lb-stage-shell"
+      className={"lb lb-root lb-stage-shell" + (page ? " lb-chat-page" : "") + (welcome ? " lb-welcome" : "")}
       // Focusable, so a click anywhere in the board puts keyboard focus (and so its shortcuts) inside it.
       tabIndex={-1}
     >
@@ -262,8 +270,9 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
           <span className="lb-muted" data-testid="freshness">{fresh ? fresh.label : loading ? "loading…" : ""}</span>
           <span className="lb-hdr-btns">
             <SoundToggle />
-            {config.voice ? (
-              <VoiceButtons board={board} onNote={(text) => setNote((previous) => (previous ? `${previous} ${text}` : text))} />
+            {page && <button className="lb-thread-link" type="button" onClick={() => navigate.toThread(config.leadThreadId)}>Full thread</button>}
+            {config.voice && !callActive ? (
+              <VoiceButtons board={board} onNote={page ? undefined : (text) => setNote((previous) => (previous ? `${previous} ${text}` : text))} />
             ) : null}
             <IconButton
               label={forced.running ? "Rebuilding the board…" : "Refresh the board"}
@@ -312,7 +321,12 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
             {project !== null && activeSlice?.project === null ? (
               <p className="lb-muted lb-stage-missing">The board does not list this project.</p>
             ) : null}
-            <DecisionDeck
+            {welcome && <div className="lb-welcome-copy" data-testid="stage-empty">
+              <h1>What should we work on?</h1>
+              <p>All clear. <span>Nothing needs you right now.</span></p>
+            </div>}
+            {(!page || visibleDecisions.length > 0) && <DecisionDeck
+              stepRef={deck}
               board={board}
               decisions={visibleDecisions}
               now={now}
@@ -320,15 +334,34 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
               handlers={handlers}
               shortcutOwner={shortcutOwner}
               shortcutsEnabled={drawer === null && confirmable === null}
-            />
+            />}
           </>
         )}
+        {page && conversation.hasMessages && <div className="lb-chat-scroll">{conversation.timeline}</div>}
       </main>
+      </div>
 
-      {board !== null ? (
+      {page || board !== null ? (
         <div className="lb-stage-foot">
-          <LeadComposer voice={config.voice} onSend={sendText} />
+          <div className="lb-chat-controls">
+            <div className="lb-compose-wrap" inert={drawerShown}>
+              <LeadComposer voice={config.voice && !callActive} page={page} prompts={welcome}
+                onSend={page ? conversation.send : sendText} suggestion={suggestion}
+                clearSuggestion={() => setSuggestion(null)} />
+            </div>
+            {page && config.geminiLive && <div className="lb-call-wrap" inert={drawerShown && !callActive}>
+              <LiveCall onDraft={setSuggestion} onActiveChange={setCallActive} onNavigate={(target) => {
+                if (!board || confirmable) return;
+                if (target === "next" || target === "previous") {
+                  setDrawer(null);
+                  deck.current?.step(target === "next" ? 1 : -1);
+                } else setDrawer(target === "close" ? null : target);
+              }} />
+            </div>}
+          </div>
+          {board && <div className="lb-corner-wrap" inert={drawerShown}>
           <CornerBar
+            compact={page}
             board={board}
             projectId={project}
             now={now}
@@ -336,9 +369,9 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
             onToggleDrawer={toggleDrawer}
             loopsAttention={loopsAttention}
           />
+          </div>}
         </div>
       ) : null}
-      </div>
 
       {board !== null && drawer === "overview" ? (
         <StageDrawer

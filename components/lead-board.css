@@ -1619,3 +1619,76 @@ button.lb-gate:hover .lb-gate-name {
     justify-content: center;
   }
 }
+
+/* The full-page chat owns the center of the screen. Sidebar panels retain the compact composer. */
+.lb-chat-controls {
+  width: 100%;
+  max-width: 36rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.lb-compose-wrap { flex: 1 1 12rem; min-width: 0; }
+.lb-corner-wrap { width: 100%; }
+.lb-chat-page .lb-stage-hdr { align-items: center; }
+.lb-chat-page .lb-stage-main { gap: 1.25rem; min-height: 0; padding: 1.25rem 0 .5rem; }
+.lb-chat-page .lb-stage-foot { margin-top: 0; gap: 1.25rem; }
+.lb-chat-page .lb-chat-controls, .lb-chat-page .lb-composer, .lb-chat-page .lb-deck { max-width: 40rem; }
+.lb-chat-page .lb-composer { box-sizing: border-box; border-radius: 1.25rem; padding: 8px 10px 8px 16px; }
+.lb-chat-page .lb-composer-input {
+  field-sizing: content;
+  resize: none;
+  font-size: .91rem;
+  line-height: 1.5;
+  min-height: 1.5em;
+  max-height: 8em;
+  padding: 0;
+}
+.lb-chat-page .lb-corner-pill, .lb-chat-page .lb-thread-link, .lb-prompts button {
+  color: var(--muted-foreground);
+  font-size: .78rem;
+  font-weight: 500;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: .65rem;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+.lb-chat-page .lb-corner-pill:hover, .lb-chat-page .lb-thread-link:hover, .lb-prompts button:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.lb-chat-scroll {
+  width: min(100%, 40rem);
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-y: auto;
+  max-height: min(52vh, 38rem);
+  overscroll-behavior: contain;
+  padding-inline: 4px;
+}
+.lb-deck + .lb-chat-scroll { max-height: min(27vh, 17rem); }
+.lb-chat-scroll > .lb-conversation { flex-shrink: 0; }
+.lb-chat-page .lb-conversation-pair p { font-size: .9rem; line-height: 1.55; }
+.lb-chat-page .lb-conversation-pair { gap: .6rem; }
+.lb-welcome .lb-stage-main { justify-content: flex-end; }
+.lb-welcome .lb-stage-foot { flex: 1 1 auto; justify-content: space-between; }
+.lb-welcome-copy { text-align: center; }
+.lb-welcome-copy h1 { margin: 0; font-weight: 550; letter-spacing: -.035em; font-size: clamp(1.5rem, 3.5vw, 2.1rem); }
+.lb-welcome-copy p { color: var(--muted-foreground); margin: .4rem 0 0; font-size: .81rem; }
+.lb-prompts { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; }
+.lb-call-wrap { max-width: 100%; padding-top: 8px; }
+.lb-call-wrap:has(.lb-live-consent, .lb-live-error, [data-active="true"]) { flex-basis: 100%; order: -1; padding-top: 0; }
+.lb-call-wrap .lb-live-consent, .lb-call-wrap .lb-live-call[data-active="true"] { width: 100%; }
+.lb-suggestion { padding: 12px; margin-bottom: 8px; font-size: .8rem; border: 1px solid var(--border); border-radius: 1rem; }
+.lb-suggestion p { margin: 6px 0; max-height: 8rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lb-chat-page:has(.lb-drawer) .lb-call-wrap:has([data-active="true"]) {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(40rem, calc(100vw - 32px));
+  z-index: 41;
+}
+.lb-chat-page:has(.lb-live-call[data-active="true"]) .lb-drawer { max-height: min(70vh, 640px); }

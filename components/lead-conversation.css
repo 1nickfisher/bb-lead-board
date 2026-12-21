@@ -1,0 +1,9 @@
+.lb-conversation { display: grid; gap: .6rem; min-width: 0; }
+.lb-conversation-pair { display: grid; gap: .3rem; min-width: 0; }
+.lb-conversation-pair p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: .81rem; line-height: 1.4; }
+.lb-conversation-user { justify-self: end; max-width: 92%; padding: .45rem .65rem; border-radius: .7rem .7rem .18rem .7rem; background: color-mix(in srgb, currentColor 9%, transparent); }
+.lb-conversation-answer { max-width: 96%; padding: .15rem .25rem; opacity: .88; }
+.lb-conversation-state { padding: 0 .25rem; opacity: .6; font-size: .74rem !important; }
+.lb-conversation-error { margin: 0; padding: .4rem .55rem; border-radius: .4rem; background: color-mix(in srgb, #d78158 12%, transparent); font-size: .75rem; }
+.lb-conversation-open { justify-self: start; border: 0; background: transparent; color: inherit; opacity: .72; font: inherit; font-size: .75rem; text-decoration: underline; cursor: pointer; padding: .1rem .25rem; }
+.lb-conversation-open:hover { opacity: 1; }

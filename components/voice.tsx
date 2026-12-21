@@ -268,11 +268,11 @@ export function HoldToTalkButton({ label, onText }: { label: string; onText(text
 }
 
 /** Header icons: Read aloud and Hold to talk. */
-export function VoiceButtons({ board, onNote }: { board: Board | null; onNote(text: string): void }) {
+export function VoiceButtons({ board, onNote }: { board: Board | null; onNote?(text: string): void }) {
   return (
     <section aria-label="Voice" className="lb-voice-btns">
       <ReadAloudButton board={board} />
-      <HoldToTalkButton label="Hold to talk" onText={onNote} />
+      {onNote && <HoldToTalkButton label="Hold to talk" onText={onNote} />}
     </section>
   );
 }

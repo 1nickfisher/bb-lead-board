@@ -16,34 +16,67 @@ export type DrawerKind = "overview" | "activity" | null;
 /** Floating pill prompt bar at the bottom of the open workspace. */
 export function LeadComposer({
   voice,
+  page = false,
+  suggestion,
+  clearSuggestion,
+  prompts = false,
   onSend,
 }: {
   voice: boolean;
+  page?: boolean;
+  suggestion?: string | null;
+  clearSuggestion?(): void;
+  prompts?: boolean;
   onSend(text: string): Promise<void>;
 }) {
   const id = useId();
   const [text, setText] = useState("");
+  const relay = useRef(false);
   const [sending, setSending] = useState(false);
 
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (page && !document.querySelector('[role="dialog"]') &&
+        !document.activeElement?.matches('input, textarea, [contenteditable=true]')) {
+      editor.current?.focus({ preventScroll: true });
+    }
+  }, [page]);
+
+  const insert = (value: string) => {
+    setText((current) => appendText(current, value, "\n"));
+    editor.current?.focus();
+  };
   const submit = async () => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     setSending(true);
     try {
-      await onSend(trimmed);
+      await onSend(relay.current && !trimmed.startsWith("[voice relay]") ? "[voice relay] " + trimmed : trimmed);
+      relay.current = false;
       // Dictation can add to the draft while the send is pending; clear only what was sent (TYP-9379).
       setText((current) =>
         current.trim().startsWith(trimmed) ? current.trim().slice(trimmed.length).trimStart() : current,
       );
-      toast.success("Sent to the lead");
+      if (!page) toast.success("Sent to the lead");
     } catch (cause) {
-      toast.error(`Not sent: ${cause instanceof Error ? cause.message : String(cause)}`);
+      toast.error(page ? "Delivery unconfirmed. Check the Lead thread before retrying." : `Not sent: ${cause instanceof Error ? cause.message : String(cause)}`);
     } finally {
       setSending(false);
     }
   };
 
   return (
+    <>
+    {suggestion && <div className="lb-suggestion" aria-label="Voice draft">
+      <strong>Draft from Gemini</strong>
+      <p>{suggestion}</p>
+      <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => {
+        relay.current = true;
+        insert(suggestion);
+        clearSuggestion?.();
+      }}>Use draft</Button>
+      <Button type="button" size="sm" variant="ghost" onClick={clearSuggestion}>Dismiss</Button>
+    </div>}
     <form
       className="lb-composer"
       data-testid="lead-composer"
@@ -55,7 +88,21 @@ export function LeadComposer({
       <label className="lb-sr" htmlFor={id}>
         Message the lead
       </label>
-      <input
+      {page ? <textarea
+        ref={editor}
+        id={id}
+        rows={1}
+        className="lb-composer-input"
+        value={text}
+        readOnly={sending}
+        placeholder="Message the lead…"
+        onChange={(event) => { if (!event.target.value) relay.current = false; setText(event.target.value); }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          void submit();
+        }}
+      /> : <input
         id={id}
         type="text"
         className="lb-composer-input"
@@ -63,7 +110,7 @@ export function LeadComposer({
         disabled={sending}
         placeholder="Message the lead…"
         onChange={(event) => setText(event.target.value)}
-      />
+      />}
       {voice ? (
         <HoldToTalkButton
           label="Hold to dictate a message to the lead"
@@ -71,10 +118,16 @@ export function LeadComposer({
           onText={(spoken) => setText((prev) => appendText(prev, spoken, " "))}
         />
       ) : null}
+      {relay.current && <span className="lb-muted">Voice draft</span>}
       <Button type="submit" size="sm" variant="secondary" disabled={sending || text.trim().length === 0}>
         Send
       </Button>
     </form>
+    {prompts && !text && !suggestion && <div className="lb-prompts">
+      <button type="button" onClick={() => insert("What needs me?")}>What needs me?</button>
+      <button type="button" onClick={() => insert("Check the latest review and summarize what changed.")}>Check the review</button>
+    </div>}
+    </>
   );
 }
 
@@ -86,6 +139,7 @@ export function CornerBar({
   drawer,
   onToggleDrawer,
   loopsAttention,
+  compact = false,
 }: {
   board: Board;
   projectId: string | null;
@@ -93,6 +147,7 @@ export function CornerBar({
   drawer: DrawerKind;
   onToggleDrawer(kind: Exclude<DrawerKind, null>): void;
   loopsAttention?: number | null;
+  compact?: boolean;
 }) {
   // Done items name no project, so a project page counts only its own activity (TYP-9146).
   const done = projectId ? [] : doneToday(board, now);
@@ -133,8 +188,9 @@ export function CornerBar({
         onClick={() => onToggleDrawer("activity")}
       >
         <Glyph name="check" className="lb-corner-icon" />
-        <span className="lb-corner-text">{activityLabel}</span>
-        {recentCount > 0 && done.length > 0 ? <span className="lb-corner-sub">· {recentCount} recent</span> : null}
+        {compact && <span>Activity</span>}
+        <span className={compact ? "lb-sr" : "lb-corner-text"}>{activityLabel}</span>
+        {!compact && recentCount > 0 && done.length > 0 ? <span className="lb-corner-sub">· {recentCount} recent</span> : null}
       </button>
 
       <button
@@ -145,7 +201,8 @@ export function CornerBar({
         onClick={() => onToggleDrawer("overview")}
       >
         <Glyph name={blocked > 0 ? "alert" : "progress"} className="lb-corner-icon" />
-        <span className="lb-corner-text">{workspaceParts.join(" · ")}</span>
+        {compact && <span>{projectId ? "Overview" : "Projects"}{loopsAttention ? " · " + loopsAttention + " loops" : ""}</span>}
+        <span className={compact ? "lb-sr" : "lb-corner-text"}>{workspaceParts.join(" · ")}</span>
         <kbd className="lb-kbd">⌘B</kbd>
       </button>
     </footer>
