@@ -6,6 +6,8 @@ type Chat = { id: string; kind: "conversation"; role: "user" | "assistant"; text
 type Turn = { kind: "turn"; turnId: string; status: string; children?: unknown[] | null };
 type Receipt = { key: number; text: string; state: "sending" | "queued" | "retrying" | "failed" | "sent" | "uncertain" | "resolved"; queuedId?: string; afterSeq: number; resolvedRowId?: string };
 const LIMIT = 12;
+// Scheduled CLI posts can arrive as ordinary, unlabeled user messages.
+const automatedPost = /^\s*(?:\[bb (?:automation due|message from thread):[^\]]+\]|weekly security review: [^\n]+ (?:report attached to |reviewer finished without a security report|blocked for 7 days:)|red ci: [^\n]+\r?\nhttps?:\/\/)/i;
 
 function conversation(rows: unknown[]) {
   const chats: Chat[] = [];
@@ -23,9 +25,10 @@ function conversation(rows: unknown[]) {
   };
   visit(rows);
   const ordered = [...new Map(chats.map((row) => [row.id, row])).values()].sort((a, b) => a.sourceSeqStart - b.sourceSeqStart);
-  const users = ordered.filter((row) => row.role === "user" && row.initiator === "user" && row.senderThreadId == null && row.systemMessageKind === "unlabeled" && row.turnRequest?.kind === "message" && row.turnRequest.status !== "rejected" && !row.mentions?.some((mention) => mention.resource?.kind === "command"));
+  const requests = ordered.filter((row) => row.role === "user");
+  const users = requests.filter((row) => !automatedPost.test(row.text) && row.initiator === "user" && row.senderThreadId == null && row.systemMessageKind === "unlabeled" && row.turnRequest?.kind === "message" && row.turnRequest.status !== "rejected" && !row.mentions?.some((mention) => mention.resource?.kind === "command"));
   const entries = users.slice(-LIMIT).map((user) => {
-    const uniqueTurn = user.turnId && users.filter((row) => row.turnId === user.turnId).length === 1;
+    const uniqueTurn = user.turnId && requests.filter((row) => row.turnId === user.turnId).length === 1;
     // Turn identity, rather than adjacency, prevents a background reply from being paired with Nick's message.
     const answers = uniqueTurn && user.turnId && completed.has(user.turnId) ? ordered.filter((row) => row.role === "assistant" && row.turnId === user.turnId && row.sourceSeqStart > user.sourceSeqStart) : [];
     return { id: user.id, user: user.text, answer: answers.at(-1)?.text };
@@ -159,9 +162,9 @@ export function useLeadConversation(threadId: string, enabled: boolean): { send:
   const otherPluginQueue = pluginQueueRows.filter((row) => !receipts.some((receipt) => receipt.queuedId === row.id));
   const pluginQueued = otherPluginQueue.filter((row) => row.state !== "failed_exhausted").length;
   const pluginFailed = otherPluginQueue.filter((row) => row.state === "failed_exhausted").length;
-  const needsThread = error || pluginQueued > 0 || pluginFailed > 0 || pending.some((item) => item.state === "uncertain" || item.state === "resolved" || item.state === "failed");
+  const needsThread = error || entries.some((entry) => !entry.answer) || pluginQueued > 0 || pluginFailed > 0 || pending.some((item) => item.state === "uncertain" || item.state === "resolved" || item.state === "failed");
   const timeline = <section className="lb-conversation" aria-label="Recent conversation">
-    {entries.map((entry) => <div className="lb-conversation-pair" key={entry.id}><p className="lb-conversation-user">{entry.user}</p>{entry.answer ? <p className="lb-conversation-answer">{entry.answer}</p> : <p className="lb-conversation-state">Reply pending or unavailable · Open thread for full context</p>}</div>)}
+    {entries.map((entry) => <div className="lb-conversation-pair" key={entry.id}><p className="lb-conversation-user">{entry.user}</p>{entry.answer ? <p className="lb-conversation-answer">{entry.answer}</p> : null}</div>)}
     {pending.map((item) => <div className="lb-conversation-pair" key={`receipt-${item.key}`}><p className="lb-conversation-user">{item.text}</p><p className="lb-conversation-state">{item.state === "sending" ? "Sending…" : item.state === "queued" ? "Queued for the lead" : item.state === "retrying" ? "Queue retrying · open thread for details" : item.state === "failed" ? "Queue failed · open thread for details" : item.state === "sent" ? "Sent · reply pending" : item.state === "resolved" ? "Sent · conversation in full thread" : "Delivery unconfirmed · check thread before retrying"}</p></div>)}
     {pluginQueued > 0 && <p className="lb-conversation-state">{pluginQueued} queued from this board · Open thread for details</p>}
     {pluginFailed > 0 && <p className="lb-conversation-error" role="status">{pluginFailed} queue item failed on this board · Open thread for details</p>}

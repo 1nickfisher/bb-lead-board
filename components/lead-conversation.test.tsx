@@ -59,6 +59,27 @@ it("marks a failed request uncertain without an automatic retry", async () => {
   expect(send).toHaveBeenCalledTimes(1);
 });
 
+it("hides scheduled posts without attributing their shared reply to a person", async () => {
+  timeline.mockResolvedValue({ rows: [
+    user("a", "t1", 1, "[bb automation due:auto_test]\n\nCheck status"),
+    user("u", "t1", 2, "What's next?"),
+    answer("a1", "t1", 3, "Scheduled reply"),
+    { kind: "turn", turnId: "t1", status: "completed" },
+    user("b", "t2", 4, "weekly security review: sample report attached to SAMPLE-1"),
+    user("c", "t3", 5, "red CI: sample job\nhttps://example.org/run/1"),
+    user("d", "t4", 6, "[bb message from thread:sample]\n\nStatus update"),
+    user("e", "t5", 7, "[voice relay] Weekly security review: can we discuss?"),
+  ] });
+  const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
+  await waitFor(() => expect(result.current.hasMessages).toBe(true));
+  const view = preview(result.current.timeline);
+  expect(Array.from(view.querySelectorAll(".lb-conversation-user"), (n) => n.textContent))
+    .toEqual(["What's next?", "[voice relay] Weekly security review: can we discuss?"]);
+  expect(view.textContent).not.toContain("Scheduled reply");
+  expect(view.querySelectorAll(".lb-conversation-open")).toHaveLength(1);
+  expect(view.textContent).not.toContain("Reply pending or unavailable");
+});
+
 it("does not pair a grouped turn answer with either request", async () => {
   timeline.mockResolvedValue({ rows: [user("u1", "t1", 1, "First"), user("u2", "t1", 2, "Second"), answer("a1", "t1", 3, "Combined reply"), { kind: "turn", turnId: "t1", status: "completed" }] });
   const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
