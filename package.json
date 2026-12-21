@@ -1,5 +1,5 @@
 {
-  "name": "bb-plugin-lead-board",
+  "name": "bb-plugin-lead-board-pilot",
   "version": "0.1.0",
   "private": true,
   "description": "Lead board panel: Nick's decisions beside the lead thread, read from factory board.json.",

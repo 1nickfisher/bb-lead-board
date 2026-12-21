@@ -6,6 +6,14 @@ It reads the `factory board` state (`~/.local/state/factory/board.json` on
 cloudroom3, schema 1 from TYP-1568 or schema 2 from TYP-1795) and stays in step
 with the lead by polling it every 20 seconds.
 
+## Branch pilot
+
+This branch uses the install ID `lead-board-pilot` to keep the original plugin
+and its settings available for rollback. The full page is
+`/plugins/lead-board-pilot/board`. To roll back this pilot, disable
+`lead-board-pilot`, enable `lead-board` and stop the dedicated worker.
+The mainline installation instructions below still refer to the original ID.
+
 ## Surfaces
 
 - **Thread side panel:** in the lead thread, open the right panel, choose
