@@ -156,6 +156,16 @@ describe("Gemini Live pilot", () => {
     expect(calls).toContainEqual(response);
     expect(calls).toContainEqual(expect.objectContaining({ok: false}));
     expect(callHostRpc).toHaveBeenCalledTimes(1);
-    expect(callHostRpc).toHaveBeenCalledWith(expect.objectContaining({method: "startGeminiCall", input: {}, hostId: CONFIGURED.boardHostId}));
+    expect(callHostRpc).toHaveBeenCalledWith(expect.objectContaining({method: "startGeminiCall", input: { voice: "Sulafat", boardContext: false }, hostId: CONFIGURED.boardHostId}));
+  });
+  it("forwards only validated voice and board consent choices", async () => {
+    const response = { ok: false, reason: "fixture" };
+    const { harness, callHostRpc } = await serve(settings, () => response);
+    expect(await harness.behavior.callRpc("startGeminiCall", { voice: "Puck", boardContext: true })).toEqual(response);
+    expect(callHostRpc).toHaveBeenCalledWith(expect.objectContaining({ method: "startGeminiCall", input: { voice: "Puck", boardContext: true } }));
+    await expect(harness.behavior.callRpc("startGeminiCall", { voice: "other", boardContext: true })).rejects.toThrow();
+    await expect(harness.behavior.callRpc("startGeminiCall", { voice: "Puck", boardContext: "true" })).rejects.toThrow();
+    await expect(harness.behavior.callRpc("startGeminiCall", { voice: "Puck", boardContext: true, board: { secret: "no" } })).rejects.toThrow();
+    expect(callHostRpc).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { ParticipantKind, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrack } from "livekit-client";
 import type { serverContract } from "@/lib/voice-contract";
+import { DEFAULT_GEMINI_VOICE, GEMINI_VOICES, VOICE_QUALITY } from "@/lib/gemini-voices";
 import { Button } from "@/components/ui/button";
 import "./live-call.css";
 
@@ -12,6 +13,15 @@ const READY_MS = 30 * 1000;
 const NAV_TARGETS = ["activity", "overview", "close", "next", "previous"] as const;
 type Target = (typeof NAV_TARGETS)[number];
 type CallState = "idle" | "consent" | "connecting" | "waiting" | "live" | "error";
+const VOICE_STORAGE_KEY = "lead-board.gemini-voice";
+type GeminiVoice = (typeof GEMINI_VOICES)[number];
+
+function savedVoice(): GeminiVoice {
+  try {
+    const value = window.localStorage.getItem(VOICE_STORAGE_KEY);
+    return GEMINI_VOICES.find((voice) => voice === value) ?? DEFAULT_GEMINI_VOICE;
+  } catch { return DEFAULT_GEMINI_VOICE; }
+}
 
 export type LiveCallProps = {
   onDraft(text: string): void;
@@ -55,6 +65,8 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
   const [remaining, setRemaining] = useState(SESSION_MS);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [agentSpeaking, setAgentSpeaking] = useState(false);
+  const [voice, setVoice] = useState<GeminiVoice>(savedVoice);
+  const [boardContext, setBoardContext] = useState(true);
   const roomRef = useRef<Room | null>(null);
   const runRef = useRef(0);
   const deadlineRef = useRef(0);
@@ -110,7 +122,7 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
       if (left === 0) stop("idle");
     }, 1000);
     try {
-      const result = await rpc.call("startGeminiCall", {});
+      const result = await rpc.call("startGeminiCall", { voice, boardContext });
       if (run !== runRef.current) return;
       if (!result.ok) throw new Error(result.reason);
       const room = new Room({ adaptiveStream: true, dynacast: true });
@@ -210,6 +222,12 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
   };
 
   const active = state === "connecting" || state === "waiting" || state === "live";
+  const chooseVoice = (value: string) => {
+    const selected = GEMINI_VOICES.find((candidate) => candidate === value);
+    if (!selected) return;
+    setVoice(selected);
+    try { window.localStorage.setItem(VOICE_STORAGE_KEY, selected); } catch { /* Storage may be unavailable. */ }
+  };
   const minutes = Math.floor(remaining / 60000);
   const seconds = Math.ceil((remaining % 60000) / 1000);
   return (
@@ -223,8 +241,14 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
       {state === "consent" ? (
         <div className="lb-live-consent" role="dialog" aria-label="Start a live call">
           <strong>Call the lead</strong>
-          <p>Your audio goes through LiveKit to Google Gemini 4 Live. Calls may incur charges and end after 15 minutes. Gemini can check the number of items needing you, navigate the board and suggest drafts. Only you can send or approve work.</p>
-          <div className="lb-live-actions"><Button type="button" size="sm" onClick={() => void start()}>I agree · Start call</Button><Button type="button" size="sm" variant="ghost" onClick={() => setState("idle")}>Cancel</Button></div>
+          <p>Your microphone audio goes through LiveKit to Google Gemini 4 Live. Gemini receives board item counts during the call. It can navigate the board and suggest drafts. Only you can send or approve work. Calls may incur charges and end after 15 minutes.</p>
+          <label className="lb-live-field">Voice
+            <select aria-label="Voice" value={voice} onChange={(event) => chooseVoice(event.target.value)}>
+              {GEMINI_VOICES.map((option) => <option key={option} value={option}>{option} · {VOICE_QUALITY[option]}</option>)}
+            </select>
+          </label>
+          <label className="lb-live-context"><input type="checkbox" checked={boardContext} onChange={(event) => setBoardContext(event.target.checked)} /> Let Gemini read decision titles, project progress, and recent activity through LiveKit during this call.</label>
+          <div className="lb-live-actions"><Button type="button" size="sm" onClick={() => void start()}>Start call</Button><Button type="button" size="sm" variant="ghost" onClick={() => setState("idle")}>Cancel</Button></div>
         </div>
       ) : null}
       {active ? (

@@ -35,7 +35,7 @@ The mainline installation instructions below still refer to the original ID.
   [Gemini 4 Live](https://docs.livekit.io/agents/models/realtime/gemini/).
   Only after agent readiness does bb request the mic. Calls are billable,
   last at most 15 minutes, and end when leaving the board. The worker can
-  navigate, read a fresh needs count and offer a request draft. Use draft
+  navigate, read a fresh needs count and offer a request draft. The call screen selects a voice and lets you share limited board summaries through LiveKit to Gemini. With sharing enabled, the worker can answer questions about visible decisions, recent activity and project progress. Use draft
   inserts editable text. Send marks the request with `[voice relay]` so it
   cannot authorize an approval. See `brain/GEMINI_LIVE.md` in bb-voice.
 - **Project list:** collapsed by default to one line, such as "12 projects ·

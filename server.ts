@@ -68,16 +68,16 @@ export default async function plugin(bb: BbPluginApi) {
   // A join grant is personal. Never coalesce simultaneous attempts into one room.
   let nextCallAt = 0;
   bb.rpc.register(serverContract, {
-    startGeminiCall: async (_, context) => {
-      const { boardHostId, leadThreadId, voice, geminiLive } = await settings.get();
-      if (context.experimental_caller.kind !== "client" || !voice || !geminiLive ||
+    startGeminiCall: async ({ voice, boardContext }, context) => {
+      const { boardHostId, leadThreadId, voice: voiceEnabled, geminiLive } = await settings.get();
+      if (context.experimental_caller.kind !== "client" || !voiceEnabled || !geminiLive ||
           !isHostId(boardHostId) || !isThreadId(leadThreadId)) {
         return { ok: false as const, reason: "Enable the Gemini 4 Live pilot in Lead board settings." };
       }
       if (Date.now() < nextCallAt) return { ok: false as const, reason: "Wait a few seconds before calling again." };
       nextCallAt = Date.now() + 5_000;
       try {
-        return await host.call("startGeminiCall", {}, { hostId: boardHostId, timeoutMs: 15_000 });
+        return await host.call("startGeminiCall", { voice, boardContext }, { hostId: boardHostId, timeoutMs: 15_000 });
       } catch {
         return { ok: false as const, reason: NO_ANSWER };
       }

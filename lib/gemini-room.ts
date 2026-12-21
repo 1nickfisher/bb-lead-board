@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { AccessToken, RoomAgentDispatch, RoomConfiguration, TrackSource } from "livekit-server-sdk";
 import { envFilePath, parseEnvFile } from "./cartesia";
-import type { GeminiCallResult } from "./voice-contract";
+import { geminiCallInput, type GeminiCallInput, type GeminiCallResult } from "./voice-contract";
 
 const unavailable = { ok: false, reason: "LiveKit Cloud is not configured on the board host." } as const;
 
-export async function startGeminiCall(): Promise<GeminiCallResult> {
+export async function startGeminiCall(input: GeminiCallInput): Promise<GeminiCallResult> {
   try {
+    const { voice, boardContext } = geminiCallInput.parse(input);
     const env = parseEnvFile(await readFile(envFilePath(), "utf8"));
     const { LIVEKIT_URL: url, LIVEKIT_API_KEY: key, LIVEKIT_API_SECRET: secret } = env;
     if (!key || !secret || !url || !/^wss:\/\/[a-z0-9-]+\.livekit\.cloud\/?$/i.test(url)) return unavailable;
@@ -21,7 +22,7 @@ export async function startGeminiCall(): Promise<GeminiCallResult> {
     });
     grant.roomConfig = new RoomConfiguration({
       maxParticipants: 2, emptyTimeout: 60, departureTimeout: 10,
-      agents: [new RoomAgentDispatch({ agentName: "factory-gemini" })],
+      agents: [new RoomAgentDispatch({ agentName: "factory-gemini", metadata: JSON.stringify({ voice, boardContext }) })],
     });
     return { ok: true, url, room, token: await grant.toJwt() };
   } catch {

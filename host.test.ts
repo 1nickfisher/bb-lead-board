@@ -123,9 +123,13 @@ describe("desktop LiveKit grant", () => {
     expect(claims).toMatchObject({
       sub: "factory-desktop",
       video: { roomJoin: true, room: first.room, canPublishSources: ["microphone"], canPublishData: false, canSubscribe: true },
-      roomConfig: { maxParticipants: 2, agents: [{agentName: "factory-gemini"}] },
+      roomConfig: { maxParticipants: 2, agents: [{agentName: "factory-gemini", metadata: JSON.stringify({ voice: "Sulafat", boardContext: false })}] },
     });
     expect(JSON.parse(Buffer.from(first.token.split(".")[1]!, "base64url").toString()).exp).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + 90);
+    const selected = await host.experimental_call("startGeminiCall", { voice: "Kore", boardContext: true }) as { token: string };
+    const selectedClaims = await new TokenVerifier("test", secret).verify(selected.token);
+    expect(selectedClaims.roomConfig?.agents?.[0]?.metadata).toBe(JSON.stringify({ voice: "Kore", boardContext: true }));
+    expect(selectedClaims.roomConfig?.metadata).toBe("");
   });
   it("fails closed for a missing or unexpected LiveKit service", async () => {
     const host = await harness();

@@ -43,13 +43,14 @@ const unknown = { identity: "factory-gemini", kind: 0 };
 
 async function start() {
   fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
-  fireEvent.click(screen.getByRole("button", { name: /I agree/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Start call" }));
   await waitFor(() => expect(mock.rooms).toHaveLength(1));
   await screen.findByText("Waiting for agent…");
   return mock.rooms[0]!;
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   mock.rooms.length = 0;
   mock.call.mockReset().mockResolvedValue({ ok: true, url: "wss://example.test", token: "ephemeral", room: "factory-gemini-test" });
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -57,14 +58,31 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("LiveCall", () => {
+  it("shows the data choice, remembers the selected voice, and sends both consent choices", async () => {
+    const view = render(<LiveCall onDraft={vi.fn()} onNavigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
+    expect(screen.getByText(/decision titles, project progress, and recent activity/)).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement).value).toBe("Sulafat");
+    fireEvent.change(screen.getByRole("combobox", { name: "Voice" }), { target: { value: "Achernar" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(mock.call).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
+    await waitFor(() => expect(mock.call).toHaveBeenCalledWith("startGeminiCall", { voice: "Achernar", boardContext: false }));
+    view.unmount();
+    render(<LiveCall onDraft={vi.fn()} onNavigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
+    expect((screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement).value).toBe("Achernar");
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
+    await waitFor(() => expect(mock.call).toHaveBeenLastCalledWith("startGeminiCall", { voice: "Achernar", boardContext: true }));
+  });
   it("requires consent and verified readiness before microphone capture", async () => {
     const onActiveChange = vi.fn();
     render(<LiveCall onDraft={vi.fn()} onNavigate={vi.fn()} onActiveChange={onActiveChange} />);
     expect(mock.call).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
-    expect(screen.getByText(/Google Gemini/)).toBeTruthy();
+    expect(screen.getByText(/Your microphone audio goes through LiveKit to Google Gemini/)).toBeTruthy();
     expect(mock.call).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /I agree/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
     await screen.findByText("Waiting for agent…");
     const room = mock.rooms[0]!;
     expect(onActiveChange).toHaveBeenCalledWith(true);
@@ -116,7 +134,7 @@ describe("LiveCall", () => {
     expect(screen.getByRole("alert").textContent).not.toContain("secret-key");
     expect(room.disconnect).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
-    fireEvent.click(screen.getByRole("button", { name: /I agree/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
     await waitFor(() => expect(mock.rooms).toHaveLength(2));
     act(() => window.dispatchEvent(new Event("pagehide")));
     expect(mock.rooms[1]!.disconnect).toHaveBeenCalled();
@@ -126,7 +144,7 @@ describe("LiveCall", () => {
     mock.call.mockResolvedValue({ ok: true, url: "wss://example.test", token: "ephemeral", room: "factory-gemini-other" });
     render(<LiveCall onDraft={vi.fn()} onNavigate={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
-    fireEvent.click(screen.getByRole("button", { name: /I agree/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
     await waitFor(() => expect(mock.rooms).toHaveLength(1));
     const room = mock.rooms[0]!;
     const track = { kind: "audio", attach: vi.fn(), detach: vi.fn() };

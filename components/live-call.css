@@ -21,6 +21,10 @@
   line-height: 1.45;
 }
 .lb-live-consent p { margin: 7px 0 12px; color: var(--muted-foreground); }
+.lb-live-field { display: grid; gap: 4px; margin-bottom: 10px; }
+.lb-live-field select { color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; font: inherit; }
+.lb-live-context { display: flex; align-items: flex-start; gap: 7px; margin-bottom: 12px; color: var(--muted-foreground); }
+.lb-live-context input { margin-top: 3px; flex: none; }
 .lb-live-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .lb-live-bar {
   display: flex;

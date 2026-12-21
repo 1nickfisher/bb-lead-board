@@ -1,3 +1,4 @@
+import { GEMINI_VOICES, DEFAULT_GEMINI_VOICE } from "./gemini-voices";
 // The contracts shared by the server (server.ts) and the board host's entry
 // (host.ts): speech, and the feed rebuild. Audio is base64 mp3; reasons never
 // carry credentials.
@@ -31,8 +32,14 @@ const refreshOutput = z.union([
   z.object({ ok: z.literal(false), reason: z.string(), retryInMs: z.number().nullable() }).strict(),
 ]);
 
+export const geminiCallInput = z.object({
+  voice: z.enum(GEMINI_VOICES).default(DEFAULT_GEMINI_VOICE),
+  boardContext: z.boolean().default(false),
+}).strict();
+export type GeminiCallInput = z.output<typeof geminiCallInput>;
+
 const startGeminiCall = {
-  input: z.object({}).strict(),
+  input: geminiCallInput,
   output: z.discriminatedUnion("ok", [
     z.object({
       ok: z.literal(true),
