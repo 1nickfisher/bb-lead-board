@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import fixture from "../fixtures/board-v2.json";
 import { parseBoard, type Board } from "../lib/board";
 import { WorkTree, workRows } from "./work-tree";
@@ -72,7 +73,12 @@ it("shows only live workers inline, expands board states, and updates when the S
   const section = slot.getByRole("region", { name: "Factory activity" });
   await waitFor(() => expect(within(section).getByText("3 sessions running")).toBeTruthy());
   expect(within(section).getByText("Lead working")).toBeTruthy();
+  expect(within(section).getByText("Lead working").getAttribute("data-busy")).toBe("true");
   await waitFor(() => expect(within(section).getByText("DEMO-1 · Intake implementation")).toBeTruthy());
+  const signals = within(section).getAllByRole("img", { name: "Running" });
+  expect(signals).toHaveLength(2);
+  expect(signals.every(signal => signal.closest('.lb-work-row')?.getAttribute('data-state') === 'working')).toBe(true);
+  expect(signals.every(signal => signal.querySelectorAll('i').length === 3)).toBe(true);
   expect(within(section).queryByText("FACT-1: Build")).toBeNull();
   expect(within(section).queryByText(/Last board snapshot/)).toBeNull();
   const toggle = within(section).getByRole("button", { name: /Lead working/ });
@@ -86,7 +92,25 @@ it("shows only live workers inline, expands board states, and updates when the S
   slot.rerender(<WorkTree board={board()} project={null} lead={LEAD} pending={false} stale={false} now={Date.parse(fixture.checkedAt)} />);
   await waitFor(() => expect(within(section).getByText("No active sessions")).toBeTruthy());
   expect(within(section).getByText("Lead ready")).toBeTruthy();
+  expect(within(section).getByText("Lead ready").getAttribute("data-busy")).toBe("false");
+  expect(within(section).queryAllByRole("img", { name: "Running" })).toHaveLength(0);
   expect(within(section).queryByText(/Last board snapshot/)).toBeNull();
+});
+
+it("animates only live indicators and leaves varied static bars for reduced motion", () => {
+  const css = readFileSync("components/work-tree.css", "utf8");
+  expect(css).toMatch(/prefers-reduced-motion:\s*no-preference[\s\S]*?lb-work-lead\[data-busy="true"\] i\s*\{\s*animation:\s*lb-beacon/);
+  expect(css).toMatch(/prefers-reduced-motion:\s*no-preference[\s\S]*?lb-work-row\[data-state="working"\] \.lb-work-signal i\s*\{[\s\S]*?animation:\s*lb-signal/);
+  expect(css).toMatch(/\.lb-work-signal i:nth-child\(2\)\s*\{\s*height:\s*11px/);
+  expect(css).toMatch(/\.lb-work-signal i:last-child\s*\{\s*height:\s*7px/);
+});
+
+it("shows Lead activity from BB pending status while live session data is unavailable", async () => {
+  listRunning.mockRejectedValue(new Error("offline"));
+  const slot = render(<WorkTree board={board()} project={null} lead={LEAD} pending={true} stale={false} now={Date.parse(fixture.checkedAt)} />);
+  await slot.findByText("Agent status unavailable");
+  expect(slot.getByText("Lead working").getAttribute("data-busy")).toBe("true");
+  expect(slot.queryAllByRole("img", { name: "Running" })).toHaveLength(0);
 });
 
 it("keeps board assignments visible when live reads fail and opens a thread through BB navigation", async () => {

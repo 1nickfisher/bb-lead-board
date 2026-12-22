@@ -1,6 +1,6 @@
 // One sent-state store per window, shared by every mounted Lead board panel
-// (thread side panel and sidebar page). It holds the "sent: waiting for the
-// lead" marks, persisted to localStorage, and the sends in flight. A mark is
+// (thread side panel and sidebar page). It holds delivery receipts in
+// localStorage and tracks the sends in flight. A mark is
 // keyed by decision id and lives while the board still asks that exact
 // decision (same fingerprint); only the board dropping or changing the
 // decision clears it.
@@ -10,6 +10,7 @@ export interface SentMark {
   fingerprint: string;
   phrase: string;
   sentAt: number;
+  delivery?: "sent" | "queued" | "uncertain";
 }
 type SentMarks = Readonly<Record<string, SentMark>>;
 
@@ -29,9 +30,10 @@ function load(key: string): SentMarks {
       if (
         typeof mark?.fingerprint === "string" &&
         typeof mark.phrase === "string" &&
-        typeof mark.sentAt === "number"
+        typeof mark.sentAt === "number" && Number.isFinite(new Date(mark.sentAt).getTime())
       ) {
-        marks[id] = { fingerprint: mark.fingerprint, phrase: mark.phrase, sentAt: mark.sentAt };
+        marks[id] = { fingerprint: mark.fingerprint, phrase: mark.phrase, sentAt: mark.sentAt,
+          ...(mark.delivery === "sent" || mark.delivery === "queued" || mark.delivery === "uncertain" ? { delivery: mark.delivery } : {}) };
       }
     }
     return marks;
@@ -66,7 +68,18 @@ export class SentStore {
 
   /** The mark for this decision, if the board still asks exactly it. */
   markFor(decision: Decision, snapshot = this.snapshot): SentMark | null {
-    return this.markForKey(decision.id, decisionFingerprint(decision), snapshot);
+    const mark = this.markForKey(decision.id, decisionFingerprint(decision), snapshot);
+    return mark?.delivery === "uncertain" ? null : mark;
+  }
+
+  // An interrupted request may have been accepted. Keep the question open,
+  // but ask the user to check the thread before retrying, even after remount.
+  unconfirmed(decision: Decision): boolean {
+    return this.markForKey(decision.id, decisionFingerprint(decision))?.delivery === "uncertain";
+  }
+
+  recordUnconfirmed(decision: Decision, phrase: string): void {
+    if (!this.markFor(decision)) this.markSentKey(decision.id, decisionFingerprint(decision), phrase, "uncertain");
   }
 
   /** The mark for an id, while its fingerprint is unchanged. Loops use ids that are not decisions. */
@@ -84,7 +97,8 @@ export class SentStore {
   }
 
   beginKey(id: string, fingerprint: string): boolean {
-    if (this.snapshot.inFlight.has(id) || this.markForKey(id, fingerprint) !== null) return false;
+    const mark = this.markForKey(id, fingerprint);
+    if (this.snapshot.inFlight.has(id) || (mark && mark.delivery !== "uncertain")) return false;
     this.set({ ...this.snapshot, inFlight: new Set(this.snapshot.inFlight).add(id) });
     return true;
   }
@@ -95,12 +109,12 @@ export class SentStore {
     this.set({ ...this.snapshot, inFlight });
   }
 
-  markSent(decision: Decision, phrase: string): void {
-    this.markSentKey(decision.id, decisionFingerprint(decision), phrase);
+  markSent(decision: Decision, phrase: string, delivery?: "sent" | "queued"): void {
+    this.markSentKey(decision.id, decisionFingerprint(decision), phrase, delivery);
   }
 
-  markSentKey(id: string, fingerprint: string, phrase: string): void {
-    const mark = { fingerprint, phrase, sentAt: Date.now() };
+  markSentKey(id: string, fingerprint: string, phrase: string, delivery?: SentMark["delivery"]): void {
+    const mark = { fingerprint, phrase, sentAt: Date.now(), ...(delivery ? { delivery } : {}) };
     this.write((marks) => ({ ...marks, [id]: mark }));
   }
 

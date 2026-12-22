@@ -25,7 +25,7 @@ async function renderStage(board: unknown = clone(fixtureV2), subPath = "") {
     sha256: createHash("sha256").update(content).digest("hex"),
     sizeBytes: content.length,
   }));
-  const send = vi.fn(async (_args: unknown) => ({ ok: true as const, delivery: "sent" as const }));
+  const send = vi.fn(async (_args: unknown): Promise<unknown> => ({ ok: true as const, delivery: "sent" as const }));
   const slot = renderSlot(
     app.navPanels[0]!,
     { subPath },
@@ -286,6 +286,80 @@ describe("Open workspace stage (Step 2)", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(slot.queryByTestId("drawer-overview")).toBeNull();
     expect(refresh.closest("[inert]")).toBeNull();
+  });
+
+  it("folds the card, jumps from a status list and advances from the middle on a queued receipt", async ({ onTestFinished }) => {
+    const { slot, send } = await renderStage();
+    await slot.findByRole("article");
+    const button = (name: string) => slot.getByRole("button", { name });
+    expect(button("Urgent 1").getAttribute("aria-expanded")).toBe("false");
+    expect(button("Pending 3").getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button("Collapse decision card"));
+    expect(slot.queryByRole("article")).toBeNull();
+    fireEvent.keyDown(boardRoot(slot), { key: "1", metaKey: true });
+    expect(slot.queryByRole("dialog")).toBeNull();
+    fireEvent.click(button("Urgent 1"));
+    expect(slot.getByTestId("stack-urgent").textContent).toContain("Release Demo");
+    fireEvent.click(button("Pending 3"));
+    expect(slot.queryByTestId("stack-urgent")).toBeNull();
+    fireEvent.click(within(slot.getByTestId("stack-pending")).getByText("Rotate the demo tokens"));
+    expect(slot.queryByTestId("stack-pending")).toBeNull();
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-tokens");
+    expect(send).not.toHaveBeenCalled();
+
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+    onTestFinished(() => { clock.mockRestore(); });
+    send.mockResolvedValueOnce({ ok: true, delivery: "queued", queuedMessage: { id: "q1" } });
+    fireEvent.click(button("Start now"));
+    await slot.findByRole("button", { name: "In progress 1" });
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-copy");
+    expect(slot.getByTestId("deck-pager").textContent).toContain("2 of 3 waiting");
+    expect(button("Pending 2")).toBeTruthy();
+    fireEvent.keyDown(boardRoot(slot), { key: "1", metaKey: true, repeat: true });
+    // After a keyed remount the second physical tap can be a first click on a new element.
+    fireEvent.click(button("Short"), { detail: 1 });
+    fireEvent.click(button("Short"), { detail: 2 });
+    fireEvent.click(button("In progress 1"));
+    expect(slot.getByTestId("stack-progress").textContent).toContain("Queued for Lead");
+    expect(slot.getByTestId("sent-phrase").textContent).toBe("demo tokens: step 2 now");
+    fireEvent.keyDown(button("In progress 1"), { key: "Escape" });
+    expect(slot.queryByTestId("stack-progress")).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(1500);
+    fireEvent.click(button("Short"), { detail: 1 });
+    await slot.findByRole("button", { name: "In progress 2" });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps completed history collapsed, newest first, and separate from new asks", async () => {
+    const { slot, send } = await renderStage();
+    const done = await slot.findByRole("button", { name: "Completed 3" });
+    expect(done.getAttribute("aria-expanded")).toBe("false");
+    expect(slot.queryByTestId("stack-completed")).toBeNull();
+    fireEvent.click(done);
+    const history = slot.getByTestId("stack-completed");
+    const rows = Array.from(history.querySelectorAll(".lb-stack-row"));
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.textContent).toContain("Factory board feed merged");
+    expect(rows[2]!.textContent).toContain("Yesterday's cleanup");
+    fireEvent.keyDown(done, { key: "1", ctrlKey: true });
+    expect(slot.queryByRole("dialog")).toBeNull();
+    fireEvent.click(done);
+    expect(slot.queryByTestId("stack-completed")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("scopes history by project and leaves an earlier outcome separate from a re-ask", async () => {
+    const { slot } = await renderStage({ ...fixtureV2, done: [
+      { ...fixtureV2.done[0], project: "Demo clinic", decision: "demo-release" },
+      { ...fixtureV2.done[1], project: "factory" }, fixtureV2.done[2],
+    ] }, "project/demo");
+    fireEvent.click(await slot.findByRole("button", { name: "Completed 1" }));
+    const history = slot.getByTestId("stack-completed");
+    expect(history.textContent).toContain("Demo staging accepted");
+    expect(history.textContent).not.toContain("Factory board feed merged");
+    expect(history.textContent).not.toContain("Yesterday's cleanup");
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-release");
   });
 
   it("renders a calm empty stage when no decisions are waiting", async () => {

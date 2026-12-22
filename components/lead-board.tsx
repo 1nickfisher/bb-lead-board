@@ -49,7 +49,7 @@ import { attentionCount } from "@/lib/loops";
 import { LoopsPage } from "./loops";
 import { useBoard, useLoops, useNow } from "./use-board";
 import { useNewDecisions } from "./use-new-decisions";
-import { useSendText, useSentMarks } from "./use-sent";
+import { useSendReceipt, useSendText, useSentMarks } from "./use-sent";
 import { IconButton, SpeakerProvider, VoiceButtons, VoiceNote, VoicePicker } from "./voice";
 import "./lead-board.css";
 
@@ -185,6 +185,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
   }, [pending, confirmable]);
 
   const sendText = useSendText(config.leadThreadId);
+  const sendAnswer = useSendReceipt(config.leadThreadId);
 
   const send = useCallback(
     async ({ decision, option }: PendingChoice) => {
@@ -192,20 +193,22 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
       // window already sent this decision or is sending it.
       if (!canSend(decision) || !sent.store.begin(decision)) return;
       try {
-        await sendText(option.phrase);
-        sent.store.markSent(decision, option.phrase);
-      } catch (cause) {
-        toast.error(`Not sent: ${cause instanceof Error ? cause.message : String(cause)}`);
+        const delivery = await sendAnswer(option.phrase);
+        sent.store.markSent(decision, option.phrase, delivery);
+        toast.success(delivery === "queued" ? "Answer queued for Lead." : "Answer sent to Lead.");
+      } catch {
+        sent.store.recordUnconfirmed(decision, option.phrase);
+        toast.error("Delivery unconfirmed. Check the full Lead thread before retrying.");
       } finally {
         sent.store.end(decision.id);
       }
     },
-    [sendText, sent.store],
+    [sendAnswer, sent.store],
   );
 
   const choose = (decision: Decision, option: DecisionOption) => {
     if (!canSend(decision)) return;
-    if (needsConfirmation(decision)) setPending({ decision, option });
+    if (needsConfirmation(decision) || sent.store.unconfirmed(decision)) setPending({ decision, option });
     else void send({ decision, option });
   };
 
@@ -246,7 +249,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
       }
     : undefined;
 
-  const welcome = page && board !== null && !visibleDecisions.length && !conversation.hasMessages;
+  const welcome = page && board !== null && !visibleDecisions.some(d => !sent.markFor(d)) && !conversation.hasMessages;
   const content = (
     <BoardHostContext.Provider value={config.hostId}>
     <div
@@ -334,7 +337,10 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
               <h1>What should we work on?</h1>
               <p>All clear. <span>Nothing needs you right now.</span></p>
             </div>}
-            {(!page || visibleDecisions.length > 0) && <DecisionDeck
+            <DecisionDeck
+              key={project}
+              project={project}
+              showEmpty={!page}
               stepRef={deck}
               board={board}
               decisions={visibleDecisions}
@@ -343,7 +349,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
               handlers={handlers}
               shortcutOwner={shortcutOwner}
               shortcutsEnabled={drawer === null && confirmable === null}
-            />}
+            />
           </>
         )}
         {page && conversation.hasMessages && <div className="lb-chat-scroll">{conversation.timeline}</div>}
@@ -417,16 +423,21 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {confirmable
+              {confirmable && sent.store.unconfirmed(confirmable.decision)
+                ? "Check the Lead thread before retrying"
+                : confirmable
                 ? `${RISK_LABEL[confirmable.decision.risk]} decision: send your answer?`
                 : "Send your answer?"}
             </DialogTitle>
             <DialogDescription>
               {confirmable ? (
                 <>
+                  {sent.store.unconfirmed(confirmable.decision) && (
+                    <strong>The previous answer may have arrived. Only send again if it is missing from the thread and queue. </strong>
+                  )}
                   This posts <span className="lb-phrase">"{confirmable.option.phrase}"</span> to the lead
-                  thread as your message, for "{clip(confirmable.decision.title, BOARD_LIMITS.decision.title)}". The lead still reads it back to
-                  you before anything runs.
+                  thread as your message, for "{clip(confirmable.decision.title, BOARD_LIMITS.decision.title)}".
+                  {needsConfirmation(confirmable.decision) && " The lead still reads it back to you before anything runs."}
                 </>
               ) : null}
             </DialogDescription>

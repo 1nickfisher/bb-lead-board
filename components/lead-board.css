@@ -1681,7 +1681,7 @@ button.lb-gate:hover .lb-gate-name {
   overscroll-behavior: contain;
   padding-inline: 4px;
 }
-.lb-deck + .lb-chat-scroll { max-height: min(27vh, 17rem); }
+.lb-deck:has(.lb-deck-stack) + .lb-chat-scroll { max-height: min(27vh, 17rem); }
 .lb-chat-scroll > .lb-conversation { flex-shrink: 0; }
 .lb-chat-page .lb-conversation-pair p { font-size: .9rem; line-height: 1.55; }
 .lb-chat-page .lb-conversation-pair { gap: .6rem; }

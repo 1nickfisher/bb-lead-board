@@ -35,9 +35,8 @@
 .lb-work-lead { display: inline-flex; align-items: center; gap: .62rem; padding-left: .28rem; font-weight: 550; color: var(--foreground); }
 .lb-work-lead i, .lb-work-nodes i { display: block; height: .44rem; width: .44rem; background: var(--lb-violet); border-radius: 50%; }
 .lb-work-lead i { background: var(--card); border: 1.5px solid var(--lb-violet); box-shadow: 0 0 0 4px var(--lb-tint); }
-.lb-work-lead[data-busy="true"] i { background: var(--lb-violet); animation: lb-beacon 2.4s ease-in-out infinite; }
+.lb-work-lead[data-busy="true"] i { background: var(--lb-violet); }
 @keyframes lb-beacon { 50% { box-shadow: 0 0 0 7px var(--lb-tint); } }
-@media (prefers-reduced-motion: reduce) { .lb-work-lead[data-busy="true"] i { animation: none; } }
 .lb-work-line { flex: 1; height: 1px; margin-inline: .3rem; background: linear-gradient(90deg, var(--lb-stroke), var(--border)); }
 .lb-work-nodes { display: inline-flex; flex-wrap: wrap; max-width: 30%; gap: .22rem; }
 .lb-work-nodes i { width: .34rem; height: .34rem; }
@@ -74,7 +73,20 @@
 .lb-work-signal i { width: 2px; height: 5px; border-radius: 2px; background: var(--lb-violet); }
 .lb-work-signal i:nth-child(2) { height: 11px; }
 .lb-work-signal i:last-child { height: 7px; }
+@media (prefers-reduced-motion: no-preference) {
+  .lb-work-lead[data-busy="true"] i { animation: lb-beacon 2.4s ease-in-out infinite; }
+  .lb-work-row[data-state="working"] .lb-work-signal i {
+    transform-origin: center;
+    animation: lb-signal 1.5s ease-in-out infinite;
+  }
+  .lb-work-row[data-state="working"] .lb-work-signal i:nth-child(2) { animation-delay: .18s; }
+  .lb-work-row[data-state="working"] .lb-work-signal i:nth-child(3) { animation-delay: .36s; }
+}
+@keyframes lb-signal {
+  0%, 100% { transform: scaleY(.38); }
+  50% { transform: scaleY(1.14); }
+}
 .lb-work-counts { margin-top: .4rem; border-top: 1px solid var(--border); padding-top: .6rem; }
 .lb-chat-page .lb-work:has(.lb-work-row) ~ .lb-stage-main { padding-top: .5rem; }
 .lb-chat-page:has(.lb-work-row) .lb-chat-scroll { max-height: min(42vh, 32rem); }
-.lb-chat-page:has(.lb-work-row) .lb-deck + .lb-chat-scroll { max-height: min(20vh, 13rem); }
+.lb-chat-page:has(.lb-work-row) .lb-deck:has(.lb-deck-stack) + .lb-chat-scroll { max-height: min(20vh, 13rem); }

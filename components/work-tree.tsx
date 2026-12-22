@@ -141,7 +141,7 @@ export function WorkTree({ board, project, lead, pending, stale, now }: {
       {working.map(row => <div className="lb-work-row" key={row.id} data-state={row.state}>
         <span className="lb-work-project">{clip(row.project, 40)}</span>
         <BoardLink className="lb-work-task" href={row.href}>{row.text}</BoardLink>
-        <span className="lb-work-signal" aria-label="Running"><i /><i /><i /></span>
+        <span className="lb-work-signal" role="img" aria-label="Running"><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /></span>
       </div>)}
       {expanded && <div className="lb-work-counts">{stale ? "Last board snapshot · " : ""}
         {(["open", "waiting", "blocked"] as const).map(state =>

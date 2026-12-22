@@ -1,8 +1,9 @@
 // Ordering, filtering and per-project slices of a parsed board. Pure, so the
 // components only render.
+import { needsConfirmation } from "./board";
 import type { Board, ComingUp, Decision, DoneItem, InFlightGroup, Launch, Project, RecentEvent } from "./board";
 import { shortHash } from "./hash";
-import { projectDecisions } from "./project-status";
+import { decisionProjectId, projectDecisions } from "./project-status";
 
 /** Unreadable times sort after every readable one. */
 function time(iso: string | null): number {
@@ -24,10 +25,14 @@ function newestFirst(a: string | null, b: string | null): number {
 /** Production, security and unrecognised risks come first (an unknown risk fails closed). */
 const URGENT_RISKS: ReadonlySet<Decision["risk"]> = new Set(["production", "security", "unknown"]);
 
-/** Most urgent first: production or security, then the oldest. Ties keep the feed's order. */
+/** Preserve the production/security tier, then other confirmations, then ordinary questions. */
+function priority(decision: Decision): number {
+  return URGENT_RISKS.has(decision.risk) ? 0 : needsConfirmation(decision) ? 1 : 2;
+}
+
 export function sortDecisions(decisions: readonly Decision[]): Decision[] {
   return [...decisions].sort((a, b) => {
-    const tier = Number(!URGENT_RISKS.has(a.risk)) - Number(!URGENT_RISKS.has(b.risk));
+    const tier = priority(a) - priority(b);
     return tier !== 0 ? tier : time(a.createdAt) - time(b.createdAt) || 0;
   });
 }
@@ -127,6 +132,13 @@ const LA_DAY = new Intl.DateTimeFormat("en-CA", {
 /** YYYY-MM-DD in America/Los_Angeles, the day the feed's stats use. */
 export function losAngelesDay(at: number): string {
   return LA_DAY.format(at);
+}
+
+/** All recorded outcomes still on the board, including prior days. */
+export function completedItems(board: Board, project: string | null): DoneItem[] {
+  return board.done
+    .filter(item => project === null || (!!item.project && decisionProjectId(board, { project: item.project }) === project))
+    .sort((a, b) => newestFirst(a.at, b.at));
 }
 
 /** Done items from the stats day (or today in Los Angeles), newest first; undated items count as today. */

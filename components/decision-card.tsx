@@ -155,7 +155,10 @@ export function DecisionCard({
               variant={option.recommended ? "default" : "outline"}
               data-recommended={option.recommended ? "true" : undefined}
               disabled={sending || repair || malformed}
-              onClick={() => onChoose(option)}
+              onClick={event => {
+                // The next decision can occupy this exact spot after the first click.
+                if (event.detail <= 1) onChoose(option);
+              }}
             >
               {option.recommended ? <span aria-hidden="true">★</span> : null}
               {clip(option.label, BOARD_LIMITS.option.label)}

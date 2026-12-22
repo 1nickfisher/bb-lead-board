@@ -50,6 +50,14 @@ function sentText(call: unknown[]): string {
   return (call[0] as { input: { text: string }[] }).input[0]!.text;
 }
 
+async function progressPanel(root: Pick<ReturnType<typeof within>, "findByRole" | "getByTestId" | "queryByTestId">, count: number) {
+  const toggle = await root.findByRole("button", { name: `In progress ${count}` });
+  expect(root.queryByTestId("stack-progress")).toBeNull();
+  fireEvent.click(toggle);
+  const panel = root.getByTestId("stack-progress");
+  return { toggle, panel: within(panel) };
+}
+
 async function findDeckCard(
   root: Pick<ReturnType<typeof within>, "queryByRole" | "findByRole">,
   title: string,
@@ -177,18 +185,24 @@ describe("lead board panel", () => {
     ).toBeTruthy();
   });
 
-  it("sends the exact phrase to the lead thread as the user, then marks the card sent", async () => {
+  it("sends the exact phrase, removes the answered card, and keeps its progress collapsed", async () => {
     const { slot, send } = await renderBoard(fixture());
     const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
     fireEvent.click(card.getByRole("button", { name: "Start now" }));
-    await card.findByText(/Sent: waiting for the lead/);
+    const { toggle, panel } = await progressPanel(slot, 1);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({
       threadId: TEST_LEAD_THREAD_ID,
       mode: "queue-if-active",
       input: [{ type: "text", text: "demo tokens: step 2 now", mentions: [] }],
     });
-    expect(card.queryByRole("button", { name: "Start now" })).toBeNull();
+    const deck = within(slot.getByTestId("decision-deck"));
+    expect(deck.queryByRole("article", { name: "Rotate the demo tokens" })).toBeNull();
+    expect(deck.getByRole("article", { name: "Release Demo 1.2 to production" })).toBeTruthy();
+    expect(panel.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(panel.getByTestId("sent-phrase").textContent).toBe("demo tokens: step 2 now");
+    fireEvent.click(toggle);
+    expect(slot.queryByTestId("stack-progress")).toBeNull();
   });
 
   it("sends once when an option is tapped twice quickly", async () => {
@@ -197,7 +211,7 @@ describe("lead board panel", () => {
     const button = card.getByRole("button", { name: "Start now" });
     fireEvent.click(button);
     fireEvent.click(button);
-    await card.findByText(/Sent: waiting for the lead/);
+    await slot.findByRole("button", { name: "In progress 1" });
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -205,15 +219,65 @@ describe("lead board panel", () => {
     const { slot, send } = await renderBoard(fixture(), { settings: { leadThreadId: "thr_other1" } });
     const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
     fireEvent.click(card.getByRole("button", { name: "Later" }));
-    await card.findByText(/Sent: waiting for the lead/);
+    await slot.findByRole("button", { name: "In progress 1" });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ threadId: "thr_other1" }));
+  });
+
+  it("keeps the active decision available if its send fails", async () => {
+    const { slot, send } = await renderBoard(fixture());
+    send.mockRejectedValueOnce(new Error("offline"));
+    const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
+    fireEvent.click(card.getByRole("button", { name: "Start now" }));
+    await waitFor(() => expect((card.getByRole("button", { name: "Start now" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(within(slot.getByTestId("decision-deck")).getByRole("article", { name: "Rotate the demo tokens" })).toBeTruthy();
+    expect(slot.queryByRole("button", { name: "In progress 1" })).toBeNull();
+    fireEvent.click(card.getByRole("button", { name: "Start now" }));
+    const dialog = within(await slot.findByRole("dialog"));
+    expect(dialog.getByText(/The previous answer may have arrived/)).toBeTruthy();
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(dialog.getByRole("button", { name: "Send" }));
+    await slot.findByRole("button", { name: "In progress 1" });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the active decision after asking the lead to explain", async () => {
+    const { slot, send } = await renderBoard(fixture());
+    const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
+    fireEvent.click(card.getByRole("button", { name: "Explain: Rotate the demo tokens" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      input: [{ type: "text", text: "explain demo-tokens", mentions: [] }],
+    })));
+    expect(within(slot.getByTestId("decision-deck")).getByRole("article", { name: "Rotate the demo tokens" })).toBeTruthy();
+    expect(slot.queryByRole("button", { name: "In progress 1" })).toBeNull();
+  });
+
+  it("moves a receipt to history only when the board records the outcome", async () => {
+    const board = fixture();
+    board.done = [];
+    const { slot, host, send } = await renderBoard(board);
+    const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
+    fireEvent.click(card.getByRole("button", { name: "Start now" }));
+    const { panel } = await progressPanel(slot, 1);
+    expect(panel.getByText(/Sent to Lead/)).toBeTruthy();
+    expect(slot.getByRole("button", { name: "Completed 0" })).toBeTruthy();
+    board.decisions.shift();
+    board.done = [{ decision: "demo-tokens", text: "Demo tokens rotated", at: "2026-10-19T12:02:00.000Z" }];
+    host.content = JSON.stringify(board);
+    fireEvent.click(slot.getByRole("button", { name: "Refresh the board" }));
+    const completed = await slot.findByRole("button", { name: "Completed 1" });
+    expect(slot.queryByTestId("stack-progress")).toBeNull();
+    expect(slot.getByRole("button", { name: "In progress 0" })).toBeTruthy();
+    expect(slot.queryByTestId("stack-completed")).toBeNull();
+    fireEvent.click(completed);
+    expect(slot.getByTestId("stack-completed").textContent).toContain("Demo tokens rotated");
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the sent mark until the board drops or changes the decision", async () => {
     const { slot, host } = await renderBoard(fixture());
     const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
     fireEvent.click(card.getByRole("button", { name: "Start now" }));
-    await card.findByText(/Sent: waiting for the lead/);
+    await slot.findByRole("button", { name: "In progress 1" });
 
     // An unrelated update keeps the card sent.
     const moved = fixture();
@@ -221,15 +285,17 @@ describe("lead board panel", () => {
     host.content = JSON.stringify(moved);
     fireEvent.click(slot.getByRole("button", { name: "Refresh the board" }));
     await slot.findByText("updated 1 min ago");
-    expect(card.queryByText(/Sent: waiting for the lead/)).not.toBeNull();
+    const progress = await progressPanel(slot, 1);
+    expect(progress.panel.getByText("Rotate the demo tokens")).toBeTruthy();
+    fireEvent.click(progress.toggle);
 
     // The lead re-asks with new options: the buttons come back.
     const changed = fixture();
     (changed.decisions[0] as { options: { label: string }[] }).options[0]!.label = "Tomorrow";
     host.content = JSON.stringify(changed);
     fireEvent.click(slot.getByRole("button", { name: "Refresh the board" }));
-    await slot.findByRole("button", { name: "Tomorrow" });
-    expect(slot.queryByText(/Sent: waiting for the lead/)).toBeNull();
+    expect(within(await findDeckCard(slot, "Rotate the demo tokens")).getByRole("button", { name: "Tomorrow" })).toBeTruthy();
+    expect(slot.queryByRole("button", { name: "In progress 1" })).toBeNull();
   });
 
   it("asks for confirmation before sending a production decision", async () => {
@@ -243,10 +309,12 @@ describe("lead board panel", () => {
 
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(send).not.toHaveBeenCalled();
+    expect(slot.getByRole("article", { name: "Release Demo 1.2 to production" })).toBeTruthy();
 
     fireEvent.click(card.getByRole("button", { name: "Release" }));
     fireEvent.click(within(await slot.findByRole("dialog")).getByRole("button", { name: "Send" }));
-    await card.findByText(/Sent: waiting for the lead/);
+    await slot.findByRole("button", { name: "In progress 1" });
+    expect(slot.queryByRole("article", { name: "Release Demo 1.2 to production" })).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ input: [{ type: "text", text: "demo release: go", mentions: [] }] }),
@@ -309,9 +377,13 @@ describe("lead board panel", () => {
     await act(async () => replies[0]!.resolve({ ok: true, delivery: "sent" }));
     expect((release.getByRole("button", { name: "Release" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => replies[1]!.resolve({ ok: true, delivery: "sent" }));
-    await release.findByText(/Sent: waiting for the lead/);
-    const tokensAgain = within(await findDeckCard(slot, "Rotate the demo tokens"));
-    expect(tokensAgain.getByText(/Sent: waiting for the lead/)).toBeTruthy();
+    const { panel } = await progressPanel(slot, 2);
+    expect(within(slot.getByTestId("decision-deck")).queryByRole("article")).toBeNull();
+    expect(panel.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(panel.getByText("Release Demo 1.2 to production")).toBeTruthy();
+    const phrases = panel.getAllByTestId("sent-phrase").map((node) => node.textContent);
+    expect(phrases).toHaveLength(2);
+    expect(phrases).toEqual(expect.arrayContaining(["demo tokens: step 2 now", "demo release: go"]));
     expect(send).toHaveBeenCalledTimes(2);
   });
 
@@ -325,21 +397,22 @@ describe("lead board panel", () => {
     await act(async () => reply.resolve({ ok: true, delivery: "sent" }));
 
     const reopened = await renderBoard(fixture());
-    const again = within(await findDeckCard(reopened.slot, "Rotate the demo tokens"));
-    expect(again.getByText(/Sent: waiting for the lead/)).toBeTruthy();
+    const { panel } = await progressPanel(reopened.slot, 1);
+    expect(panel.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(within(reopened.slot.getByTestId("decision-deck")).queryByRole("article", { name: "Rotate the demo tokens" })).toBeNull();
   });
 
   it("shows the buttons again when the lead re-asks a decision with the same text", async () => {
     const { slot, host } = await renderBoard(fixture());
     const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
     fireEvent.click(card.getByRole("button", { name: "Start now" }));
-    await card.findByText(/Sent: waiting for the lead/);
+    await slot.findByRole("button", { name: "In progress 1" });
 
     const reasked = fixture();
     (reasked.decisions[0] as { createdAt: string }).createdAt = "2026-10-19T12:02:00.000Z";
     host.content = JSON.stringify(reasked);
     fireEvent.click(slot.getByRole("button", { name: "Refresh the board" }));
-    await slot.findByRole("button", { name: "Start now" });
+    expect(within(await findDeckCard(slot, "Rotate the demo tokens")).getByRole("button", { name: "Start now" })).toBeTruthy();
   });
 
   it("treats an updatedAt in the future as stale", async () => {
@@ -365,8 +438,9 @@ describe("lead board panel", () => {
     expect(slot.queryByRole("alert")).toBeNull();
 
     fireEvent.click(within(card).getByRole("button", { name: "Start now" }));
-    await within(card).findByText(/Sent: waiting for the lead/);
+    const { panel } = await progressPanel(slot, 1);
     expect(sentText(send.mock.calls[0]!)).toBe(phrase);
+    expect(panel.getByTestId("sent-phrase").textContent).toBe(phrase);
   });
 
   it("renders a legacy ask as a single-option decision tagged with its project", async () => {
@@ -453,16 +527,18 @@ describe("sent state shared by every panel in the window (review reproduction 1)
   }
 
   it("marks the card sent in every panel after one panel sends", async () => {
-    const { send, sideCard, pageCard } = await twoPanels(fixture());
+    const { send, side, page, sideCard } = await twoPanels(fixture());
     fireEvent.click(sideCard.getByRole("button", { name: "Start now" }));
-    await sideCard.findByText(/Sent: waiting for the lead/);
-    await pageCard.findByText(/Sent: waiting for the lead/);
-    expect(pageCard.queryByRole("button", { name: "Start now" })).toBeNull();
+    const sideProgress = await progressPanel(within(side.container), 1);
+    const pageProgress = await progressPanel(within(page.container), 1);
+    expect(sideProgress.panel.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(pageProgress.panel.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(within(within(page.container).getByTestId("decision-deck")).queryByRole("article", { name: "Rotate the demo tokens" })).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing from a second panel while the first panel's send is in flight", async () => {
-    const { send, sideCard, pageCard } = await twoPanels(fixture());
+    const { send, sideCard, pageCard, page } = await twoPanels(fixture());
     const reply = deferred<{ ok: true; delivery: "sent" }>();
     send.mockImplementation(() => reply.promise);
     fireEvent.click(sideCard.getByRole("button", { name: "Start now" }));
@@ -471,7 +547,7 @@ describe("sent state shared by every panel in the window (review reproduction 1)
     fireEvent.click(other);
     fireEvent.click(pageCard.getByRole("button", { name: "Start now" }));
     await act(async () => reply.resolve({ ok: true, delivery: "sent" }));
-    await pageCard.findByText(/Sent: waiting for the lead/);
+    await within(page.container).findByRole("button", { name: "In progress 1" });
     expect(send).toHaveBeenCalledTimes(1);
     expect(sentText(send.mock.calls[0]!)).toBe("demo tokens: step 2 now");
   });
@@ -479,15 +555,16 @@ describe("sent state shared by every panel in the window (review reproduction 1)
   it("keeps the mark across unrelated board updates and offers no way to clear it by hand", async () => {
     const { side, host, sideCard } = await twoPanels(fixture());
     fireEvent.click(sideCard.getByRole("button", { name: "Start now" }));
-    await sideCard.findByText(/Sent: waiting for the lead/);
+    await within(side.container).findByRole("button", { name: "In progress 1" });
     const moved = fixture();
     moved.updatedAt = "2026-10-19T12:02:00.000Z";
     (moved.decisions[1] as { context: string }).context = "Staging accepted again.";
     host.content = JSON.stringify(moved);
     fireEvent.click(within(side.container).getByRole("button", { name: "Refresh the board" }));
     await within(side.container).findByText("updated 1 min ago");
-    expect(sideCard.getByText(/Sent: waiting for the lead/)).toBeTruthy();
-    expect(sideCard.queryByRole("button", { name: /Show options/ })).toBeNull();
+    const { panel } = await progressPanel(within(side.container), 1);
+    expect(panel.getByText("Rotate the demo tokens")).toBeTruthy();
+    expect(within(within(side.container).getByTestId("decision-deck")).queryByRole("article", { name: "Rotate the demo tokens" })).toBeNull();
   });
 });
 
@@ -499,9 +576,9 @@ describe("verbatim phrases (review reproduction 2)", () => {
     const { slot, send } = await renderBoard(board);
     const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
     fireEvent.click(card.getByRole("button", { name: "Start now" }));
-    await card.findByText(/Sent: waiting for the lead/);
+    const { panel } = await progressPanel(slot, 1);
     expect(sentText(send.mock.calls[0]!)).toBe(phrase);
-    expect(card.getByTestId("sent-phrase").textContent).toBe(phrase);
+    expect(panel.getByTestId("sent-phrase").textContent).toBe(phrase);
   });
 
   it.each([" demo tokens: later", "demo tokens: later\n", ""])(

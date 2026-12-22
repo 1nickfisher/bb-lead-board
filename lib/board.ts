@@ -165,6 +165,8 @@ const inFlightGroupSchema = z.object({
 });
 
 const doneSchema = z.object({
+  project: z.string().nullish().catch(undefined),
+  decision: z.string().nullish().catch(undefined),
   text: text(),
   at: optionalText(),
   link: optionalText(),

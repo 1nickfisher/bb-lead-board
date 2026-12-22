@@ -22,17 +22,30 @@ export function useSentMarks(board: Board | null) {
   return { store, markFor, inFlight: snapshot.inFlight };
 }
 
-/** Send text to the lead thread as Nick, queued if the lead is mid-turn. Throws if the send fails. */
-export function useSendText(leadThreadId: string) {
+/** Send as Nick and return the transport's accepted delivery state. */
+export function useSendReceipt(leadThreadId: string) {
   const sdk = useSdk();
   return useCallback(
-    async (text: string) => {
-      await sdk.threads.send({
+    async (text: string): Promise<"sent" | "queued"> => {
+      const ack: unknown = await sdk.threads.send({
         threadId: leadThreadId,
         mode: "queue-if-active",
         input: [{ type: "text", text, mentions: [] }],
       });
+      if (!ack || typeof ack !== "object" || !("ok" in ack) || ack.ok !== true ||
+          !("delivery" in ack)) throw new Error("Lead message delivery was not accepted");
+      if (ack.delivery === "sent") return "sent";
+      if (ack.delivery === "queued" && "queuedMessage" in ack && ack.queuedMessage &&
+          typeof ack.queuedMessage === "object" && "id" in ack.queuedMessage &&
+          typeof ack.queuedMessage.id === "string" && ack.queuedMessage.id) return "queued";
+      throw new Error("Lead message delivery was not accepted");
     },
     [sdk, leadThreadId],
   );
+}
+
+/** Existing void-returning send path for non-decision callers. */
+export function useSendText(leadThreadId: string) {
+  const sendReceipt = useSendReceipt(leadThreadId);
+  return useCallback(async (text: string): Promise<void> => { await sendReceipt(text); }, [sendReceipt]);
 }

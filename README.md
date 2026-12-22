@@ -17,7 +17,8 @@ The mainline installation instructions below still refer to the original ID.
 ## Lead conversation pilot
 
 The standalone view checks bb for running sessions every 12 seconds while
-visible. Each row opens its thread. Expand the session count for open, waiting
+visible. Moving purple bars identify running sessions. With reduced motion
+enabled the bars stay still. Each row opens its thread. Expand the session count for open, waiting
 and blocked board work. A project view limits workers to that project's board
 links. Session titles stay in the board UI.
 
@@ -71,9 +72,15 @@ their usual manual controls.
 - **Project view:** that project's decisions, stats, launch gates, in-flight
   work, coming-up items and recent activity. The side panel has a project
   switcher; the sidebar page uses the chips and a back link.
-- **Needs you now** is ordered production, security (and unrecognised risk)
-  first, then oldest. Each card shows "asked N ago"; over 24 hours it is
-  flagged "over a day".
+- **Needs you now** shows one unanswered card. Use the chevron to fold it
+  away. Open a status count to browse its compact list. **Urgent** uses the
+  existing confirmation rules, with production, security and unrecognised
+  risks first, then money. **Pending** contains the other decisions. Each
+  tier starts with the oldest question. Pick any waiting row to open it.
+- **In progress** shows accepted answers still awaiting Lead, with the exact
+  answer and its original delivery receipt. **Completed** shows all outcomes
+  retained in the board’s done list, newest first. Project views include only
+  their own recorded outcomes. Both lists start collapsed.
 - **Recent** sorts: Newest (default); Oldest waiting (blocked events, longest
   waiting first, then the rest newest first); By project (feed order); Needs
   Nick first (events from projects with a waiting decision first). The home
@@ -103,11 +110,13 @@ their usual manual controls.
 - `risk` of `production`, `security` or `money` opens a confirmation dialog
   first. The plugin never approves anything itself; the lead's read-back
   rules still apply.
-- A sent card shows "Sent: waiting for the lead" until the board drops the
-  decision or changes it; nothing else clears it. One store per window
-  (`components/sent-store.ts`, persisted to local storage) holds the marks and
-  the sends in flight, so every open panel shows the card as sent and a
-  second tap anywhere sends nothing.
+- Once bb accepts an option as sent or queued, the deck advances to the next
+  unanswered question. An unconfirmed send stays available and prompts you
+  to check the thread and queue before retrying. Reply and Explain keep
+  the question open. A changed or reissued decision can be answered again.
+  Each window shares one store (`components/sent-store.ts`) across panels.
+  It keeps receipts in local storage and blocks duplicate submissions while
+  sending. A disappearing question alone never creates a completed record.
 - Phrases are kept exactly as the feed wrote them, in what the panel shows and
   sends. An empty phrase, one with leading or trailing whitespace or one over
   the feed's 500-unit limit, or a decision with more than 8 options, disables

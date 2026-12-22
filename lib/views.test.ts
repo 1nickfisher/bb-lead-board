@@ -36,7 +36,7 @@ function decision(id: string, risk: string, createdAt: string | null) {
 }
 
 describe("sortDecisions", () => {
-  it("puts production and security first, then the oldest", () => {
+  it("puts production and security first, then money, then the oldest ordinary decision", () => {
     const sorted = sortDecisions(
       parse({
         schema: 2,
@@ -46,7 +46,7 @@ describe("sortDecisions", () => {
           decision("new-prod", "production", "2026-10-20T15:00:00.000Z"),
           decision("old-plain", "staging", "2026-10-18T10:00:00.000Z"),
           decision("old-security", "security", "2026-10-19T10:00:00.000Z"),
-          decision("money", "money", "2026-10-17T10:00:00.000Z"),
+          decision("money", "money", "2026-10-20T16:30:00.000Z"),
           decision("undated", "none", null),
         ],
       }).decisions,
