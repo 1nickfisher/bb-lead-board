@@ -54,7 +54,7 @@ export function DecisionDeck({
   const card = useRef<HTMLDivElement>(null);
 
   const all = useMemo(() => {
-    const base = sortDecisions(decisions);
+    const base = sortDecisions(decisions, now);
     if (asideIds.length === 0) return base;
     const asideOrder = new Map(asideIds.map((id, idx) => [id, idx]));
     const active: Decision[] = [];
@@ -65,7 +65,7 @@ export function DecisionDeck({
     }
     aside.sort((a, b) => (asideOrder.get(a.id) ?? 0) - (asideOrder.get(b.id) ?? 0));
     return [...active, ...aside];
-  }, [decisions, asideIds]);
+  }, [decisions, asideIds, now]);
 
   // Drop stale put-aside ids once those decisions leave the board.
   useEffect(() => {
@@ -73,7 +73,7 @@ export function DecisionDeck({
     const live = new Set(decisions.map((d) => d.id));
     const kept = asideIds.filter((id) => live.has(id));
     if (kept.length !== asideIds.length) setAsideIds(kept);
-  }, [decisions, asideIds]);
+  }, [decisions, asideIds, now]);
 
   // A receipt is not a completion. It removes only this version of the question
   // from navigation, including when a different board panel answered it.

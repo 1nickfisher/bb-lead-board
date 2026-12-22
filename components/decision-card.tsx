@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   BOARD_LIMITS,
   clip,
+  decisionFingerprint,
+  decisionUrgency,
   explainPhrase,
   hasMalformedOption,
   needsConfirmation,
@@ -13,14 +15,17 @@ import {
 } from "@/lib/board";
 import { askedAge } from "@/lib/freshness";
 import { hygieneSummary } from "@/lib/hygiene";
+import { decisionContext, decisionReason } from "@/lib/decision-presentation";
 import { replyTarget } from "@/lib/reply";
 import { decisionScript } from "@/lib/speech";
 import { BoardLink, LinkedText } from "./board-link";
+import { useDecisionReply } from "./decision-reply";
 import { appendText, useDraft } from "./drafts";
 import { Glyph } from "./glyphs";
 import { ReplyBox, ReplyButton } from "./reply-box";
 import type { SentMark } from "./use-sent";
 import { HoldToTalkButton, IconButton, useSpeaker } from "./voice";
+import "./decision-card.css";
 
 /** The risk badge: every risk but "none" is named, with an icon. */
 const RISK_BADGE: Record<Decision["risk"], string | null> = {
@@ -66,26 +71,35 @@ export function DecisionCard({
   showShortcutHints?: boolean;
 }) {
   const [explaining, setExplaining] = useState(false);
+  const recommendationId = useId();
   const [replying, setReplying] = useState(false);
+  const composerReply = useDecisionReply();
   const target = replyTarget({ kind: "decision", decision });
   const [draft, setDraft] = useDraft(target.draftKey);
   const speaker = useSpeaker();
   const repair = needsRepair(decision);
   const malformed = !repair && hasMalformedOption(decision);
   const rec = recommendedOption(decision);
-  const urgent = needsConfirmation(decision);
+  const urgency = decisionUrgency(decision, now);
+  const urgent = urgency !== null;
+  const confirm = needsConfirmation(decision);
   const hygiene = hygieneSummary(decision);
   const age = askedAge(decision.createdAt, now);
   const explain = explainPhrase(decision);
   const project = projectLabel ? clip(projectLabel, BOARD_LIMITS.decision.project) : null;
   // Legacy asks carry an empty tag: fall back to the project.
+  const topic = decision.tag?.split(/[·|]/).map(part => part.trim())
+    .filter(part => part && !/^(urgent|blocker|blocking)$/i.test(part)).join(" · ");
   const tag = hygiene
     ? "Machine hygiene"
-    : decision.tag?.trim()
-      ? clip(decision.tag, BOARD_LIMITS.decision.tag)
+    : topic
+      ? clip(topic, BOARD_LIMITS.decision.tag)
       : project;
   const meta = [showProject && tag !== project ? project : null].filter(Boolean);
   const risk = RISK_BADGE[decision.risk];
+  const context = hygiene ? { brief: hygiene.summary, background: hygiene.details } : decisionContext(decision.context);
+  const reason = decisionReason(rec?.why ?? null);
+  const detailLabel = context.background ? "Details · full context" : "Details · links";
 
   return (
     <article
@@ -99,7 +113,7 @@ export function DecisionCard({
         </span>
         {tag ? <span className="lb-tag">{tag}</span> : null}
       </div>
-      {age || meta.length > 0 || risk || isNew ? (
+      {age || meta.length > 0 || risk || urgency || isNew ? (
         <p className="lb-meta">
           {isNew ? (
             <span className="lb-new" data-testid="new-badge">
@@ -107,11 +121,12 @@ export function DecisionCard({
             </span>
           ) : null}
           {risk ? (
-            <span className={urgent ? "lb-risk lb-risk-urgent" : "lb-risk"} data-testid="risk-badge">
+            <span className={confirm ? "lb-risk lb-risk-confirm" : "lb-risk"} data-testid="risk-badge">
               <Glyph name="alert" />
               {risk}
             </span>
           ) : null}
+          {urgency ? <span className="lb-decision-urgency" data-testid="urgency-badge">{urgency}</span> : null}
           {age ? (
             <span className={age.old ? "lb-age lb-age-old" : "lb-age"} data-testid="asked-age">
               <Glyph name="clock" />
@@ -124,27 +139,10 @@ export function DecisionCard({
           ))}
         </p>
       ) : null}
-      {hygiene ? (
-        <>
-          <p className="lb-ctx lb-hyg-sum">{hygiene.summary}</p>
-          <details className="lb-hyg">
-            <summary>Details</summary>
-            <p>{hygiene.details}</p>
-            {hygiene.items.length > 0 ? (
-              <ul>
-                {hygiene.items.map((item, index) => (
-                  <li key={index}>
-                    <span className="lb-mono">{item.name}</span> <span className="lb-muted">{item.size}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </details>
-        </>
-      ) : decision.context ? (
-        <p className="lb-ctx">
-          <LinkedText text={clip(decision.context, BOARD_LIMITS.decision.context)} />
-        </p>
+      {context.brief ? <p className={hygiene ? "lb-ctx lb-hyg-sum" : "lb-ctx"}><LinkedText text={context.brief} /></p> : null}
+      {context.background && !context.brief ? <p className="lb-decision-cue">Full context is in Details below.</p> : null}
+      {rec && reason && !repair && !malformed ? (
+        <p className="lb-why"><b>Lead recommends {clip(rec.label, BOARD_LIMITS.option.label)}</b> · {reason}</p>
       ) : null}
       {sent === null ? (
         <div className="lb-opts" role="group" aria-label="Options">
@@ -154,13 +152,14 @@ export function DecisionCard({
               size="sm"
               variant={option.recommended ? "default" : "outline"}
               data-recommended={option.recommended ? "true" : undefined}
+              aria-describedby={option.recommended ? recommendationId : undefined}
               disabled={sending || repair || malformed}
               onClick={event => {
                 // The next decision can occupy this exact spot after the first click.
                 if (event.detail <= 1) onChoose(option);
               }}
             >
-              {option.recommended ? <span aria-hidden="true">★</span> : null}
+              {option.recommended ? <span className="lb-decision-rec" aria-hidden="true">★</span> : null}
               {clip(option.label, BOARD_LIMITS.option.label)}
               {showShortcutHints && index < 9 ? (
                 <kbd className="lb-kbd lb-kbd-opt" aria-hidden="true">
@@ -169,6 +168,7 @@ export function DecisionCard({
               ) : null}
             </Button>
           ))}
+          {rec ? <span id={recommendationId} className="lb-sr">Recommended option</span> : null}
         </div>
       ) : (
         <p className="lb-sent" role="status">
@@ -181,6 +181,7 @@ export function DecisionCard({
           </span>
         </p>
       )}
+      {sent === null && confirm && !repair && !malformed ? <p className="lb-decision-boundary">Review and confirm before sending to Lead.</p> : null}
       {repair ? (
         <p className="lb-malformed" role="note">
           Needs repair: {clip(decision.invalidReason ?? "the lead must fix this decision", BOARD_LIMITS.option.why)}
@@ -192,27 +193,16 @@ export function DecisionCard({
           options, so these buttons are off until the lead fixes the board.
         </p>
       ) : null}
-      {rec ? (
-        <p className="lb-why">
-          <b>Recommended: {clip(rec.label, BOARD_LIMITS.option.label)}</b>
-          {rec.why?.trim() ? ` because ${clip(rec.why.trim().replace(/^because\s+/i, ""), BOARD_LIMITS.option.why)}` : null}
-        </p>
-      ) : null}
-      {decision.links.length > 0 || explain ? (
+      {context.background || hygiene?.items.length || decision.links.length > 0 || explain ? (
         <div className="lb-card-foot">
-          {decision.links.length > 0 ? (
-            <ul className="lb-links" aria-label="Links">
-              {decision.links.map((link, index) => (
-                <li key={index}>
-                  <BoardLink href={link.href} icon className="lb-chip-link">
-                    {clip(link.label, BOARD_LIMITS.option.label)}
-                  </BoardLink>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span />
-          )}
+          {context.background || hygiene?.items.length || decision.links.length > 0 ? <details className={hygiene ? "lb-decision-details lb-hyg" : "lb-decision-details"}>
+            <summary>{detailLabel}</summary>
+            {context.background ? <p><LinkedText text={context.background} /></p> : null}
+            {hygiene?.items.length ? <ul>{hygiene.items.map((item, index) => <li key={index}><span className="lb-mono">{item.name}</span> <span className="lb-muted">{item.size}</span></li>)}</ul> : null}
+            {decision.links.length > 0 ? <ul className="lb-links" aria-label="Links">{decision.links.map((link, index) => <li key={index}>
+              <BoardLink href={link.href} icon className="lb-chip-link">{clip(link.label, BOARD_LIMITS.option.label)}</BoardLink>
+            </li>)}</ul> : null}
+          </details> : <span />}
           {explain ? (
             <div className="lb-card-acts">
               {voice && speaker?.engine ? (
@@ -226,17 +216,26 @@ export function DecisionCard({
               ) : null}
               {voice ? (
                 <HoldToTalkButton
+                  key={decisionFingerprint(decision)}
                   label={`Hold to talk about: ${decision.title}`}
                   onText={(text) => {
-                    setDraft((previous) => appendText(previous, text));
-                    setReplying(true);
+                    if (composerReply) composerReply.open(decision, text);
+                    else {
+                      setDraft((previous) => appendText(previous, text));
+                      setReplying(true);
+                    }
                   }}
                 />
               ) : null}
               <ReplyButton
-                open={replying}
+                open={composerReply ? composerReply.targetId === decision.id : replying}
                 label={`Reply: ${decision.title}`}
-                onToggle={() => setReplying((open) => !open)}
+                onToggle={() => {
+                  if (composerReply) {
+                    if (composerReply.targetId === decision.id) composerReply.close();
+                    else composerReply.open(decision);
+                  } else setReplying((open) => !open);
+                }}
               />
               <Button
                 variant="ghost"
@@ -255,7 +254,7 @@ export function DecisionCard({
           ) : null}
         </div>
       ) : null}
-      {replying && explain ? (
+      {replying && !composerReply && explain ? (
         <ReplyBox
           target={target}
           subject={decision.title}

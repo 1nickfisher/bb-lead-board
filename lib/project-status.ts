@@ -1,5 +1,5 @@
 // Each project's status for the home page chips, derived from the feed alone.
-import { CONFIRM_RISKS, type Board, type Decision, type Project } from "./board";
+import { isUrgent, type Board, type Decision, type Project } from "./board";
 
 /** Most urgent first; the chips sort in this order. */
 export const PROJECT_STATUSES = ["urgent", "needs-you", "active", "quiet"] as const;
@@ -48,14 +48,14 @@ function within24h(iso: string | null, now: number): boolean {
 }
 
 /**
- * - urgent: a waiting decision with production, security, money or unrecognised risk;
+ * - urgent: a waiting decision with a deadline, explicit urgency or directly blocked work;
  * - needs-you: any other waiting decision;
  * - active: work in flight, a merge today, or any activity in the last 24 hours;
  * - quiet: nothing in 24 hours.
  */
 export function projectStatus(board: Board, id: string, now: number): ProjectStatus {
   const decisions = projectDecisions(board, id);
-  if (decisions.some((decision) => CONFIRM_RISKS.has(decision.risk))) return "urgent";
+  if (decisions.some((decision) => isUrgent(decision, now))) return "urgent";
   if (decisions.length > 0) return "needs-you";
   const project = board.projects.find((item) => item.id === id);
   const active =

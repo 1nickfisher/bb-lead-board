@@ -17,7 +17,7 @@ function clone<T>(value: T): T {
 
 async function renderStage(board: unknown = clone(fixtureV2), subPath = "") {
   const app = await loadPluginApp(() => import("../app"));
-  const content = JSON.stringify(board);
+  let content = JSON.stringify(board);
   const read = vi.fn(async () => ({
     path: SETTINGS.boardPath,
     content,
@@ -36,7 +36,7 @@ async function renderStage(board: unknown = clone(fixtureV2), subPath = "") {
   );
   await within(slot.container).findByRole("heading", { name: "Lead board" });
   await waitFor(() => expect(read).toHaveBeenCalled());
-  return { slot, send };
+  return { slot, send, update: (next: unknown) => { content = JSON.stringify(next); } };
 }
 
 /** The board's root: a click anywhere inside the board focuses it, so its key presses start there. */
@@ -385,6 +385,95 @@ describe("Open workspace stage (Step 2)", () => {
     expect(history.textContent).not.toContain("Factory board feed merged");
     expect(history.textContent).not.toContain("Yesterday's cleanup");
     expect(slot.getByRole("article").dataset.decisionId).toBe("demo-release");
+  });
+
+  it("pins a reply to its original question through navigation and push, preserving the general draft", async () => {
+    const { slot, send } = await renderStage();
+    const title = "Release Demo 1.2 to production";
+    await slot.findByRole("article", { name: title });
+    const general = () => slot.getByRole("textbox", { name: "Message the lead" }) as HTMLTextAreaElement;
+    const reply = () => slot.getByRole("textbox", { name: "Reply to " + title }) as HTMLTextAreaElement;
+    fireEvent.change(general(), { target: { value: "Save my other idea" } });
+    fireEvent.click(slot.getByRole("button", { name: "Reply: " + title }));
+    expect(reply().value).toBe("");
+    fireEvent.change(reply(), { target: { value: "Can we reverse it?" } });
+    fireEvent.click(slot.getByRole("button", { name: "Return to general chat" }));
+    expect(general().value).toBe("Save my other idea");
+    fireEvent.click(slot.getByRole("button", { name: "Reply: " + title }));
+    expect(reply().value).toBe("Can we reverse it?");
+    fireEvent.click(slot.getByRole("button", { name: "Next decision" }));
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-tokens");
+    expect(slot.getByRole("group", { name: "Reply target" }).textContent).toContain(title);
+    expect(reply().value).toBe("Can we reverse it?");
+    fireEvent.click(slot.getByRole("button", { name: "Push now" }));
+    await waitFor(() => expect(general().value).toBe("Save my other idea"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({ mode: "steer-if-active" });
+    expect(sentText(send.mock.calls[0]!)).toBe("Re: " + title + " [demo-release]\nCan we reverse it?");
+    expect(slot.getByTestId("deck-pager").textContent).toContain("of 4 waiting");
+  });
+
+  it("keeps a follow-up targeted through an accepted answer and a failed reply", async () => {
+    const { slot, send } = await renderStage();
+    const title = "Rotate the demo tokens";
+    await slot.findByRole("article");
+    fireEvent.click(slot.getByRole("button", { name: "Next decision" }));
+    fireEvent.click(slot.getByRole("button", { name: "Reply: " + title }));
+    const box = () => slot.getByRole("textbox", { name: "Reply to " + title }) as HTMLTextAreaElement;
+    fireEvent.change(box(), { target: { value: "Please save the report." } });
+    fireEvent.click(slot.getByRole("button", { name: "Start now" }));
+    await slot.findByRole("button", { name: "In progress 1" });
+    expect(slot.getByRole("article").dataset.decisionId).toBe("demo-copy");
+    expect(box().value).toBe("Please save the report.");
+    send.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(slot.getByRole("button", { name: "Send reply" }));
+    await waitFor(() => expect(box().readOnly).toBe(false));
+    expect(sentText(send.mock.calls[1]!)).toBe("Re: " + title + " [demo-tokens]\nPlease save the report.");
+    expect(box().value).toBe("Please save the report.");
+    expect(slot.getByTestId("corner-overview").textContent).toContain("3 waiting");
+    expect(slot.getByTestId("corner-overview").textContent).toContain("3 open assignments");
+    expect(slot.getByTestId("corner-overview").textContent).not.toContain("running");
+    fireEvent.click(slot.getByTestId("corner-overview"));
+    const overview = within(await slot.findByTestId("drawer-overview"));
+    expect(overview.getByText("Waiting on you").previousSibling?.textContent).toBe("3");
+  });
+
+  it("does not send an old reply to a revised question with the same ID and title", async () => {
+    const b = clone(fixtureV2);
+    const { slot, update, send } = await renderStage(b);
+    const title = b.decisions[1]!.title;
+    await slot.findByRole("article", { name: title });
+    const toggle = () => slot.getByRole("button", { name: "Reply: " + title });
+    const box = () => slot.getByRole("textbox", { name: "Reply to " + title }) as HTMLTextAreaElement;
+    fireEvent.click(toggle());
+    fireEvent.change(box(), { target: { value: "Yes, for the old plan" } });
+    b.decisions[1]!.context = "A different proposal for the same question.";
+    update(b);
+    fireEvent.click(slot.getByTestId("refresh-board"));
+    await slot.findByText(/Question changed or closed/);
+    expect(box().value).toBe("Yes, for the old plan");
+    expect((slot.getByRole("button", { name: "Send reply" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(toggle());
+    expect(box().value).toBe("");
+  });
+
+  it("keeps a non-urgent production card behind confirmation and a blocker immediately answerable", async () => {
+    const b = clone(fixtureV2);
+    b.decisions[1]!.tag = "Release";
+    b.decisions[0]!.tag = "Intake · Blocker";
+    const { slot } = await renderStage(b);
+    const blocker = await slot.findByRole("article");
+    expect(blocker.dataset.decisionId).toBe("demo-tokens");
+    expect(within(blocker).getByTestId("urgency-badge").textContent).toBe("Blocking work");
+    expect(within(blocker).queryByTestId("risk-badge")).toBeNull();
+    fireEvent.click(slot.getByRole("button", { name: "Pending 3" }));
+    fireEvent.click(within(slot.getByTestId("stack-pending")).getByText("Release Demo 1.2 to production"));
+    expect(slot.queryByTestId("urgency-badge")).toBeNull();
+    expect(slot.getByTestId("risk-badge").textContent).toBe("Production");
+    fireEvent.click(slot.getByRole("button", { name: "Release" }));
+    expect(await slot.findByRole("dialog")).toBeTruthy();
   });
 
   it("renders a calm empty stage when no decisions are waiting", async () => {

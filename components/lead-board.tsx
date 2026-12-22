@@ -35,6 +35,7 @@ import { BoardHostContext } from "./board-link";
 import { useLeadConversation } from "./lead-conversation";
 import { WorkTree } from "./work-tree";
 import { LiveCall } from "./live-call";
+import { DecisionReplyContext, useReplyController } from "./decision-reply";
 import { DecisionDeck } from "./decision-deck";
 import { Glyph } from "./glyphs";
 import {
@@ -135,6 +136,10 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
   const forced = useForceRefresh(refresh);
   const now = useNow();
   const sent = useSentMarks(board);
+  const { controls, reply } = useReplyController(board);
+  // Keep the full feed for receipts and re-asks. Counts and the spoken
+  // briefing should use exactly the outstanding questions in the deck.
+  const waitingBoard = board ? { ...board, decisions: board.decisions.filter(d => !sent.markFor(d)) } : null;
   const highlighted = useNewDecisions(board);
   const [pending, setPending] = useState<PendingChoice | null>(null);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
@@ -249,7 +254,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
       }
     : undefined;
 
-  const welcome = page && board !== null && !visibleDecisions.some(d => !sent.markFor(d)) && !conversation.hasMessages;
+  const welcome = page && !reply && board !== null && !visibleDecisions.some(d => !sent.markFor(d)) && !conversation.hasMessages;
   const content = (
     <BoardHostContext.Provider value={config.hostId}>
     <div
@@ -282,7 +287,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
               </IconButton>
             )}
             {config.voice && !callActive ? (
-              <VoiceButtons board={board} onNote={page ? undefined : (text) => setNote((previous) => (previous ? `${previous} ${text}` : text))} />
+              <VoiceButtons board={waitingBoard} onNote={page ? undefined : (text) => setNote((previous) => (previous ? `${previous} ${text}` : text))} />
             ) : null}
             <IconButton
               label={forced.running ? "Rebuilding the board…" : "Refresh the board"}
@@ -337,6 +342,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
               <h1>What should we work on?</h1>
               <p>All clear. <span>Nothing needs you right now.</span></p>
             </div>}
+            <DecisionReplyContext.Provider value={page ? controls : null}>
             <DecisionDeck
               key={project}
               project={project}
@@ -350,6 +356,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
               shortcutOwner={shortcutOwner}
               shortcutsEnabled={drawer === null && confirmable === null}
             />
+            </DecisionReplyContext.Provider>
           </>
         )}
         {page && conversation.hasMessages && <div className="lb-chat-scroll">{conversation.timeline}</div>}
@@ -360,7 +367,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
         <div className="lb-stage-foot">
           <div className="lb-chat-controls">
             <div className="lb-compose-wrap" inert={drawerShown}>
-              <LeadComposer voice={config.voice && !callActive} page={page} prompts={welcome}
+              <LeadComposer reply={page ? reply : null} voice={config.voice && !callActive} page={page} prompts={welcome}
                 onSend={page ? conversation.send : sendText} onPush={conversation.push} suggestion={suggestion}
                 clearSuggestion={() => setSuggestion(null)} />
             </div>
@@ -374,10 +381,10 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
               }} />
             </div>}
           </div>
-          {board && <div className="lb-corner-wrap" inert={drawerShown}>
+          {waitingBoard && <div className="lb-corner-wrap" inert={drawerShown}>
           <CornerBar
             compact={page}
-            board={board}
+            board={waitingBoard}
             projectId={project}
             now={now}
             drawer={drawer}
@@ -388,14 +395,14 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
         </div>
       ) : null}
 
-      {board !== null && drawer === "overview" ? (
+      {waitingBoard !== null && drawer === "overview" ? (
         <StageDrawer
           title={project !== null && activeProjectTitle ? clip(activeProjectTitle, BOARD_LIMITS.project.name) : "Workspace overview"}
           testId="drawer-overview"
           onClose={() => setDrawer(null)}
         >
           <OverviewDrawerBody
-            board={board}
+            board={waitingBoard}
             projectId={project}
             now={now}
             onOpenProject={openProject}
@@ -409,13 +416,13 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
         </StageDrawer>
       ) : null}
 
-      {board !== null && drawer === "activity" ? (
+      {waitingBoard !== null && drawer === "activity" ? (
         <StageDrawer
           title={project !== null && activeProjectTitle ? `${clip(activeProjectTitle, BOARD_LIMITS.project.name)} activity` : "Activity"}
           testId="drawer-activity"
           onClose={() => setDrawer(null)}
         >
-          <ActivityDrawerBody board={board} projectId={project} now={now} handlers={handlers} />
+          <ActivityDrawerBody board={waitingBoard} projectId={project} now={now} handlers={handlers} />
         </StageDrawer>
       ) : null}
 
@@ -437,7 +444,9 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
                   )}
                   This posts <span className="lb-phrase">"{confirmable.option.phrase}"</span> to the lead
                   thread as your message, for "{clip(confirmable.decision.title, BOARD_LIMITS.decision.title)}".
-                  {needsConfirmation(confirmable.decision) && " The lead still reads it back to you before anything runs."}
+                  {confirmable.decision.context?.trim() && (
+                    <span className="lb-confirm-context" tabIndex={0}>{confirmable.decision.context}</span>
+                  )}
                 </>
               ) : null}
             </DialogDescription>

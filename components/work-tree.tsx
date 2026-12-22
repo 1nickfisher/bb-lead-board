@@ -9,7 +9,27 @@ import { BoardLink } from "./board-link";
 import "./work-tree.css";
 
 type Snapshot = { running: Set<string>; descendants: string[]; labels: Map<string, string> };
-type Work = { id: string; href: string | null; project: string; text: string; state: "working" | "waiting" | "blocked" | "open" };
+type Milestone = { text: string; at: string; source: "thread" | "task" };
+type Work = { id: string; href: string | null; project: string; projectId: string | null; task: string | null;
+  text: string; state: "working" | "waiting" | "blocked" | "open"; milestone?: Milestone };
+const MILESTONE_AGE_MS = 7 * 24 * 60 * 60_000;
+const FUTURE_SKEW_MS = 2 * 60_000;
+const TASK_PREFIX = /^([A-Z][A-Z0-9]*-[1-9][0-9]*)(?=\b|:)/;
+
+function recentMilestones(board: Board, now: number) {
+  return sortRecent(board.recent, "newest", board).filter(event => {
+    const at = Date.parse(event.at);
+    return Number.isFinite(at) && at <= now + FUTURE_SKEW_MS && now - at <= MILESTONE_AGE_MS;
+  });
+}
+
+function milestoneFor(events: Board["recent"], id: string, projectId: string | null,
+  task: string | null, uniqueTask: boolean): Milestone | undefined {
+  const linked = events.find(event => thread(event.link) === id);
+  const matching = linked ?? (uniqueTask && projectId && task ? events.find(event =>
+    !thread(event.link) && event.project === projectId && event.text.match(TASK_PREFIX)?.[1] === task) : undefined);
+  return matching ? { text: clip(matching.text, 120), at: matching.at, source: linked ? "thread" : "task" } : undefined;
+}
 function thread(href: string | null) {
   const target = href && parseHref(href, null);
   return target && target.kind === "thread" ? target.threadId : null;
@@ -81,7 +101,8 @@ function useRunning(lead: string, pending: boolean | null) {
   return snapshot;
 }
 
-export function workRows(board: Board, project: string | null, lead: string, live: Snapshot | null): Work[] {
+export function workRows(board: Board, project: string | null, lead: string, live: Snapshot | null,
+  now = Date.now()): Work[] {
   const rows: Work[] = [];
   const seen = new Set([lead]);
   for (const group of board.inFlight) {
@@ -97,7 +118,7 @@ export function workRows(board: Board, project: string | null, lead: string, liv
       const text = label ? (task && !label.includes(task) ? task + " · " : "") + label
         : item.text.replace(/ (?:running|blocked|needs a decision|needs attention)$/, "");
       rows.push({ id: id ?? "item-" + rows.length, href: item.link, project: projectName(board, group.project) ?? group.project,
-        text: clip(text, 140), state });
+        projectId: group.project, task: task ?? null, text: clip(text, 140), state });
     }
   }
   if (project === null && live) {
@@ -105,8 +126,18 @@ export function workRows(board: Board, project: string | null, lead: string, liv
       if (!isThreadId(id) || seen.has(id)) continue;
       seen.add(id);
       rows.push({ id, href: "thread:" + id, project: live.descendants.includes(id) ? "Lead" : "Workspace",
-        text: live.labels.get(id) ?? "Session · " + id.slice(-6), state: "working" });
+        projectId: null, task: null, text: live.labels.get(id) ?? "Session · " + id.slice(-6), state: "working" });
     }
+  }
+  const events = recentMilestones(board, now);
+  const taskCounts = new Map<string, number>();
+  for (const row of rows) if (row.projectId && row.task) {
+    const key = row.projectId + "\0" + row.task;
+    taskCounts.set(key, (taskCounts.get(key) ?? 0) + 1);
+  }
+  for (const row of rows) if (row.state === "working") {
+    const unique = !!row.projectId && !!row.task && taskCounts.get(row.projectId + "\0" + row.task) === 1;
+    row.milestone = milestoneFor(events, row.id, row.projectId, row.task, unique);
   }
   const rank = { working: 0, open: 1, waiting: 2, blocked: 3 };
   return rows.sort((a, b) => rank[a.state] - rank[b.state]);
@@ -116,13 +147,15 @@ export function WorkTree({ board, project, lead, pending, stale, now }: {
   board: Board; project: string | null; lead: string; pending: boolean | null; stale: boolean; now: number;
 }) {
   const snapshot = useRunning(lead, pending);
-  const rows = useMemo(() => workRows(board, project, lead, snapshot), [board, project, lead, snapshot]);
+  const rows = useMemo(() => workRows(board, project, lead, snapshot, now), [board, project, lead, snapshot, now]);
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   const working = rows.filter(item => item.state === "working");
   const recent = sortRecent(board.recent, "newest", board).find(event =>
     (project === null || event.project === project) && ["done", "reviewed", "merged", "released"].includes(event.kind));
   const leadActive = snapshot?.running.has(lead) ?? pending;
+  const leadMilestone = leadActive && project === null
+    ? milestoneFor(recentMilestones(board, now), lead, null, null, false) : undefined;
   const count = working.length + (leadActive ? 1 : 0);
   const summary = !snapshot ? "Agent status unavailable" : count ?
     count + (count === 1 ? " session running" : " sessions running") : "No active sessions";
@@ -138,9 +171,15 @@ export function WorkTree({ board, project, lead, pending, stale, now }: {
       <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
     </button>
     <div id={id} className="lb-work-list">
+      {leadMilestone && <p className="lb-work-lead-milestone" data-testid="lead-milestone">
+        <span>Lead latest · {leadMilestone.text}</span><time>{formatAgo(leadMilestone.at, now)}</time>
+      </p>}
       {working.map(row => <div className="lb-work-row" key={row.id} data-state={row.state}>
         <span className="lb-work-project">{clip(row.project, 40)}</span>
-        <BoardLink className="lb-work-task" href={row.href}>{row.text}</BoardLink>
+        <span className="lb-work-info"><BoardLink className="lb-work-task" href={row.href}>{row.text}</BoardLink>
+          {row.milestone && <span className="lb-work-milestone" data-testid="session-milestone">
+            <span>{row.milestone.source === "thread" ? "Latest" : "Task history"} · {row.milestone.text}</span><time>{formatAgo(row.milestone.at, now)}</time>
+          </span>}</span>
         <span className="lb-work-signal" role="img" aria-label="Running"><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /></span>
       </div>)}
       {expanded && <div className="lb-work-counts">{stale ? "Last board snapshot · " : ""}

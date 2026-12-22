@@ -50,7 +50,8 @@ export function ReplyBox({
   return (
     <div className="lb-reply">
       <label className="lb-reply-ref" htmlFor={id}>
-        Sends as your message, starting <span className="lb-mono">{target.reference}</span>
+        <Glyph name="reply" /> Replying about <strong>{subject}</strong>
+        <span className="lb-sr">{target.reference}</span>
       </label>
       <textarea
         id={id}

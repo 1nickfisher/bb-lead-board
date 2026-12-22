@@ -6,16 +6,18 @@ board beside the lead thread, so you stop scrolling for decisions.
 - **An open, calm workspace stage:** Empty when nothing needs you ("All clear"),
   so dashboard telemetry stays out of the way until you ask for it.
 - **Single-card decision deck:** One waiting decision in focus at a time
-  (production/security first, then oldest) with a quiet pager (`Previous`,
+  (urgent first, then pending) with a quiet pager (`Previous`,
   `Put aside`, `Next`), `← / →` navigation, and `⌘1`–`⌘9` option shortcuts
   (production, security, money and unrecognised risks still require confirmation).
-- **Floating Lead composer:** A compact bottom prompt pill to message the lead
-  directly without opening the full chat stream.
+- **Lead composer** keeps general chat and decision replies separate.
+  A reply stays attached to the selected question when the deck advances.
+- **Running sessions** show recent linked milestones when the board has
+  them. Project counts include open assignments waiting for work to resume.
 - **Tucked bottom corner micro-strips:**
   - Bottom-left **Activity** strip (`Done today · N · Recent`): opens a
     dismissible drawer with done-today items and sortable/filterable recent
     activity (with inline Reply on every row).
-  - Bottom-right **Workspace** strip (`Projects · running · waiting · ⌘B`):
+  - Bottom-right **Workspace** strip (`Projects · open assignments · waiting · ⌘B`):
     opens a dismissible drawer with project chips, today's stats, launch gauges,
     in-flight/coming-up lists, and Loops attention count.
 - **Reply** on every card and activity row: type or dictate, edit, then send

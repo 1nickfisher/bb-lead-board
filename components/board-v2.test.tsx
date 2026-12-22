@@ -147,7 +147,7 @@ describe("home page (schema 2)", () => {
     expect(stats.getByText("Merged today").previousSibling?.textContent).toBe("4");
     expect(stats.getByText("Released today").previousSibling?.textContent).toBe("1");
     expect(stats.getByText("Reviews").previousSibling?.textContent).toBe("6");
-    expect(stats.getByText("Workers running").previousSibling?.textContent).toBe("3");
+    expect(stats.getByText("Open assignments").previousSibling?.textContent).toBe("3");
     expect(stats.getByText("Waiting on you").previousSibling?.textContent).toBe("4");
   });
 
@@ -191,7 +191,9 @@ describe("home page (schema 2)", () => {
 
   it("opens thread and file links with bb navigation and keeps https links", async () => {
     const { slot } = await renderPanel();
-    const links = within(within(stepToCard(slot, "Rotate the demo tokens")).getByRole("list", { name: "Links" }));
+    const tokens = within(stepToCard(slot, "Rotate the demo tokens"));
+    fireEvent.click(tokens.getByText(/Details · links/));
+    const links = within(tokens.getByRole("list", { name: "Links" }));
     fireEvent.click(links.getByRole("button", { name: "Lead thread note" }));
     fireEvent.click(links.getByRole("button", { name: "Plan" }));
     expect(links.getByRole("link", { name: "PR 42" }).getAttribute("href")).toBe("https://example.com/demo/pull/42");

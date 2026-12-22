@@ -41,16 +41,16 @@ function decision(id: string, project: string, risk = "none") {
 const iso = (at: number) => new Date(at).toISOString();
 
 describe("projectStatus", () => {
-  it("is urgent when a waiting decision carries production, security or money risk", () => {
+  it("keeps risk separate from deadline pressure", () => {
     for (const risk of ["production", "security", "money"]) {
       const b = board({ projects: [{ id: "p" }], decisions: [decision("a", "p"), decision("b", "p", risk)] });
-      expect(projectStatus(b, "p", NOW)).toBe("urgent");
+      expect(projectStatus(b, "p", NOW)).toBe("needs-you");
     }
   });
 
-  it("fails closed: an unrecognised risk is urgent too", () => {
+  it("does not infer a deadline from an unrecognised risk", () => {
     const b = board({ projects: [{ id: "p" }], decisions: [decision("a", "p", "nuclear")] });
-    expect(projectStatus(b, "p", NOW)).toBe("urgent");
+    expect(projectStatus(b, "p", NOW)).toBe("needs-you");
   });
 
   it("needs you for any other waiting decision", () => {
@@ -104,7 +104,7 @@ describe("projectStates", () => {
         { id: "n2", name: "beta" },
         { id: "n1", name: "Able" },
       ],
-      decisions: [decision("d1", "u", "security"), decision("d2", "n1"), decision("d3", "n2")],
+      decisions: [{ ...decision("d1", "u", "none"), tag: "Blocker" }, decision("d2", "n1"), decision("d3", "n2")],
     });
     expect(projectStates(b, NOW).map((state) => [state.project.id, state.status])).toEqual([
       ["u", "urgent"],
@@ -173,7 +173,7 @@ describe("the feed's Other bucket (automations/board.py)", () => {
   it("counts a legacy card naming no registered project under Other", () => {
     const b = board({
       projects: [{ id: "roc", name: "ROC" }, { id: "other", name: "Other", decisions: 1 }],
-      decisions: [decision("legacy", "LINK", "production")],
+      decisions: [{ ...decision("legacy", "LINK", "production"), tag: "Urgent" }],
     });
     expect(projectStatus(b, "other", NOW)).toBe("urgent");
     expect(projectStates(b, NOW)[0]).toMatchObject({ status: "urgent", waiting: 1 });

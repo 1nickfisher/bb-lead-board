@@ -19,6 +19,7 @@ import { formatAgo } from "@/lib/freshness";
 import {
   RECENT_SORTS,
   doneToday,
+  openAssignments,
   filterRecent,
   projectName,
   projectSlice,
@@ -246,7 +247,7 @@ function NeedsYou({
       {decisions.length === 0 ? (
         <div className="lb-empty">Nothing needs you right now.</div>
       ) : (
-        sortDecisions(decisions).map((decision) => (
+        sortDecisions(decisions, now).map((decision) => (
           <DecisionCard
             key={decision.id}
             decision={decision}
@@ -591,11 +592,11 @@ export function OverviewDrawerBody({
       {stats ? (
         <StatsStrip
           items={[
-            { label: "Waiting on you", value: stats.waitingOnNick },
+            { label: "Waiting on you", value: board.decisions.length },
             { label: "Merged today", value: stats.prsMerged },
             { label: "Released today", value: stats.releases },
             { label: "Reviews", value: stats.reviewsDone },
-            { label: "Workers running", value: stats.workersRunning },
+            { label: "Open assignments", value: openAssignments(board) },
             ...(loops ? [{ label: "Loops paused or failing", value: loops.attention, onOpen: loops.onOpen }] : []),
           ]}
         />
@@ -665,11 +666,11 @@ export function HomeView({
       {stats ? (
         <StatsStrip
           items={[
-            { label: "Waiting on you", value: stats.waitingOnNick },
+            { label: "Waiting on you", value: board.decisions.length },
             { label: "Merged today", value: stats.prsMerged },
             { label: "Released today", value: stats.releases },
             { label: "Reviews", value: stats.reviewsDone },
-            { label: "Workers running", value: stats.workersRunning },
+            { label: "Open assignments", value: openAssignments(board) },
             ...(loops ? [{ label: "Loops paused or failing", value: loops.attention, onOpen: loops.onOpen }] : []),
           ]}
         />

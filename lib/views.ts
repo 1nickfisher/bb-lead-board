@@ -1,6 +1,6 @@
 // Ordering, filtering and per-project slices of a parsed board. Pure, so the
 // components only render.
-import { needsConfirmation } from "./board";
+import { decisionDeadline, isUrgent } from "./board";
 import type { Board, ComingUp, Decision, DoneItem, InFlightGroup, Launch, Project, RecentEvent } from "./board";
 import { shortHash } from "./hash";
 import { decisionProjectId, projectDecisions } from "./project-status";
@@ -22,18 +22,18 @@ function newestFirst(a: string | null, b: string | null): number {
   return y - x;
 }
 
-/** Production, security and unrecognised risks come first (an unknown risk fails closed). */
-const URGENT_RISKS: ReadonlySet<Decision["risk"]> = new Set(["production", "security", "unknown"]);
-
-/** Preserve the production/security tier, then other confirmations, then ordinary questions. */
-function priority(decision: Decision): number {
-  return URGENT_RISKS.has(decision.risk) ? 0 : needsConfirmation(decision) ? 1 : 2;
-}
-
-export function sortDecisions(decisions: readonly Decision[]): Decision[] {
+/** Urgent questions first, nearest deadline first within that group. The
+ * remaining queue is oldest first. Risk only controls confirmation. */
+export function sortDecisions(decisions: readonly Decision[], now = Date.now()): Decision[] {
   return [...decisions].sort((a, b) => {
-    const tier = priority(a) - priority(b);
-    return tier !== 0 ? tier : time(a.createdAt) - time(b.createdAt) || 0;
+    const urgent = isUrgent(a, now);
+    const tier = Number(isUrgent(b, now)) - Number(urgent);
+    if (tier) return tier;
+    if (urgent) {
+      const deadlines = (decisionDeadline(a) ?? Infinity) - (decisionDeadline(b) ?? Infinity);
+      if (deadlines) return deadlines;
+    }
+    return time(a.createdAt) - time(b.createdAt) || 0;
   });
 }
 
@@ -97,6 +97,11 @@ export function filterRecent(events: readonly RecentEvent[], project: string | n
 export function projectName(board: Board, id: string | null): string | null {
   if (id === null) return null;
   return board.projects.find((project) => project.id === id)?.name ?? id;
+}
+
+/** Board rows include open, waiting and blocked work. Only bb reports live turns. */
+export function openAssignments(board: Board): number {
+  return board.inFlight.reduce((sum, group) => sum + group.items.length, 0);
 }
 
 export interface ProjectSlice {

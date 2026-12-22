@@ -1,0 +1,40 @@
+.lb-deck .lb-card { gap: 7px; }
+.lb-card .lb-why { color: var(--foreground); line-height: 1.4; }
+.lb-card .lb-why b { color: var(--muted-foreground); font-weight: 600; }
+.lb-decision-urgency {
+  color: var(--lb-urgent, var(--attention, var(--destructive)));
+  font-weight: 650;
+}
+.lb-decision-rec { color: currentColor; margin-inline-end: .2em; }
+.lb-decision-boundary, .lb-decision-cue {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.lb-decision-cue { font-weight: 600; }
+.lb-card .lb-decision-details { min-width: 0; flex: 1 1 9rem; }
+.lb-card .lb-decision-details > summary { cursor: pointer; width: fit-content; }
+.lb-card .lb-decision-details > summary:hover { color: var(--foreground); }
+.lb-card .lb-decision-details > p { white-space: pre-wrap; }
+.lb-card .lb-decision-details .lb-links { margin-top: 8px; }
+.lb-card .lb-decision-details .lb-links li { max-width: 100%; overflow-wrap: anywhere; }
+.lb-card .lb-decision-details .lb-chip-link { white-space: normal; text-align: left; }
+.lb-card .lb-decision-details[open] { flex-basis: 100%; }
+.lb-card .lb-decision-details[open] + .lb-card-acts { margin-left: auto; }
+.lb-card .lb-why, .lb-card .lb-decision-details { overflow-wrap: anywhere; }
+.lb-confirm-context {
+  display: block;
+  margin-top: 10px;
+  max-height: 32vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.lb-chat-page .lb-card .lb-opts > button[data-recommended="true"] {
+  background-color: color-mix(in srgb, var(--lb-violet) 22%, var(--foreground));
+  color: var(--background);
+}
+.lb-chat-page .lb-card .lb-opts > button[data-recommended="true"]:enabled:hover {
+  background-color: color-mix(in srgb, var(--lb-violet) 40%, var(--foreground));
+}

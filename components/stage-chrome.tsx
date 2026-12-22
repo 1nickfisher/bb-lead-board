@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { BOARD_LIMITS, clip, type Board } from "@/lib/board";
 import { projectStates } from "@/lib/project-status";
-import { doneToday, projectSlice } from "@/lib/views";
+import { doneToday, openAssignments, projectSlice } from "@/lib/views";
+import { composeReply } from "@/lib/reply";
+import type { ComposerReply } from "./decision-reply";
 import { appendText } from "./drafts";
 import { Glyph } from "./glyphs";
 import { HoldToTalkButton } from "./voice";
@@ -17,6 +19,7 @@ export type DrawerKind = "overview" | "activity" | null;
 export function LeadComposer({
   voice,
   page = false,
+  reply,
   suggestion,
   clearSuggestion,
   prompts = false,
@@ -25,6 +28,7 @@ export function LeadComposer({
 }: {
   voice: boolean;
   page?: boolean;
+  reply?: ComposerReply | null;
   suggestion?: string | null;
   clearSuggestion?(): void;
   prompts?: boolean;
@@ -32,7 +36,12 @@ export function LeadComposer({
   onPush?(text: string): Promise<"sent" | "queued">;
 }) {
   const id = useId();
-  const [text, setText] = useState("");
+  const [general, setGeneral] = useState("");
+  const text = reply ? reply.draft : general;
+  const setText = (change: string | ((value: string) => string)) => {
+    if (reply) reply.setDraft(typeof change === "function" ? change : () => change);
+    else setGeneral(change);
+  };
   const relay = useRef(false);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -45,23 +54,30 @@ export function LeadComposer({
     }
   }, [page]);
 
+  useEffect(() => {
+    if (reply) editor.current?.focus();
+  }, [reply?.draftKey]);
+
   const insert = (value: string) => {
     setText((current) => appendText(current, value, "\n"));
     editor.current?.focus();
   };
   const submit = async (push = false) => {
     const trimmed = text.trim();
-    if (!trimmed || sendingRef.current || (push && !onPush)) return;
+    if (!trimmed || reply?.changed || sendingRef.current || (push && !onPush)) return;
     sendingRef.current = true;
     setSending(true);
     try {
-      const message = relay.current && !trimmed.startsWith("[voice relay]") ? "[voice relay] " + trimmed : trimmed;
+      // Keep general voice drafts separate from a reply, including its prefix.
+      const message = reply ? composeReply(reply.reference, trimmed)!
+        : relay.current && !trimmed.startsWith("[voice relay]") ? "[voice relay] " + trimmed : trimmed;
       const delivery = push ? await onPush!(message) : (await onSend(message), "sent");
-      relay.current = false;
+      if (!reply) relay.current = false;
       // Dictation can add to the draft while the send is pending; clear only what was sent (TYP-9379).
       setText((current) =>
         current.trim().startsWith(trimmed) ? current.trim().slice(trimmed.length).trimStart() : current,
       );
+      reply?.close();
       if (push) toast.success(delivery === "queued" ? "The message is still queued" : "Pushed to the lead");
       else if (!page) toast.success("Sent to the lead");
     } catch (cause) {
@@ -74,7 +90,7 @@ export function LeadComposer({
 
   return (
     <>
-    {suggestion && <div className="lb-suggestion" aria-label="Voice draft">
+    {!reply && suggestion && <div className="lb-suggestion" aria-label="Voice draft">
       <strong>Draft from Gemini</strong>
       <p>{suggestion}</p>
       <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => {
@@ -83,6 +99,14 @@ export function LeadComposer({
         clearSuggestion?.();
       }}>Use draft</Button>
       <Button type="button" size="sm" variant="ghost" onClick={clearSuggestion}>Dismiss</Button>
+    </div>}
+    {reply && <div className="lb-reply-target" role="group" aria-label="Reply target">
+      <Glyph name="reply" />
+      <span id={id + "-topic"}>Replying to <strong>{reply.title}</strong>
+        {reply.changed && <span> · Question changed or closed. Copy your draft before switching.</span>}
+      </span>
+      <button type="button" disabled={sending} aria-label="Return to general chat"
+        title="Save this draft and return to general chat" onClick={() => { reply.close(); editor.current?.focus(); }}>×</button>
     </div>}
     <form
       className="lb-composer"
@@ -93,7 +117,7 @@ export function LeadComposer({
       }}
     >
       <label className="lb-sr" htmlFor={id}>
-        Message the lead
+        {reply ? "Reply to " + reply.title : "Message the lead"}
       </label>
       {page ? <textarea
         ref={editor}
@@ -102,8 +126,9 @@ export function LeadComposer({
         className="lb-composer-input"
         value={text}
         readOnly={sending}
-        placeholder="Message the lead…"
-        onChange={(event) => { if (!event.target.value) relay.current = false; setText(event.target.value); }}
+        placeholder={reply ? "Ask or comment on this decision…" : "Message the lead…"}
+        aria-describedby={reply ? id + "-topic" : undefined}
+        onChange={(event) => { if (!reply && !event.target.value) relay.current = false; setText(event.target.value); }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
@@ -126,20 +151,22 @@ export function LeadComposer({
       />}
       {voice ? (
         <HoldToTalkButton
-          label="Hold to dictate a message to the lead"
+          // Discard pending transcription on target change, including a revised question.
+          key={reply?.draftKey ?? "general"}
+          label={reply ? "Hold to dictate a reply" : "Hold to dictate a message to the lead"}
           // A single-line input cannot show a newline, so dictation joins with a space (TYP-9483).
           onText={(spoken) => setText((prev) => appendText(prev, spoken, " "))}
         />
       ) : null}
-      {relay.current && <span className="lb-muted">Voice draft</span>}
-      <Button type="submit" size="sm" variant="secondary" disabled={sending || text.trim().length === 0}>
-        Send
+      {!reply && relay.current && <span className="lb-muted">Voice draft</span>}
+      <Button type="submit" size="sm" variant="secondary" disabled={sending || reply?.changed || text.trim().length === 0}>
+        {reply ? "Send reply" : "Send"}
       </Button>
       {onPush && <Button type="button" size="sm" variant="outline" className="lb-composer-push"
-        disabled={sending || text.trim().length === 0}
+        disabled={sending || reply?.changed || text.trim().length === 0}
         onClick={() => void submit(true)}><span title="Steer the current turn (⌘/Ctrl + Enter)">Push now</span></Button>}
     </form>
-    {prompts && !text && !suggestion && <div className="lb-prompts">
+    {!reply && prompts && !text && !suggestion && <div className="lb-prompts">
       <button type="button" onClick={() => insert("What needs me?")}>What needs me?</button>
       <button type="button" onClick={() => insert("Check the latest review and summarize what changed.")}>Check the review</button>
     </div>}
@@ -165,15 +192,13 @@ export function CornerBar({
   loopsAttention?: number | null;
   compact?: boolean;
 }) {
-  // Done items name no project, so a project page counts only its own activity (TYP-9146).
+  // The legacy activity drawer only shows Done today on the all-projects view.
   const done = projectId ? [] : doneToday(board, now);
   const slice = projectId ? projectSlice(board, projectId) : null;
   const recentCount = slice ? slice.recent.length : board.recent.length;
   const latest = slice ? slice.recent[0] : board.recent[0];
   const waiting = slice ? slice.decisions.length : board.decisions.length;
-  const running = slice
-    ? slice.inFlight.length
-    : (board.stats?.workersRunning ?? board.inFlight.reduce((sum, g) => sum + g.items.length, 0));
+  const assignments = slice ? slice.inFlight.length : openAssignments(board);
   const states = projectStates(board, now);
   const blocked = states.filter((s) => s.blocked).length;
 
@@ -188,7 +213,7 @@ export function CornerBar({
 
   const workspaceParts = [
     projectId ? "Project overview" : `${board.projects.length || 0} projects`,
-    running > 0 ? `${running} running` : null,
+    assignments > 0 ? `${assignments} open ${assignments === 1 ? "assignment" : "assignments"}` : null,
     waiting > 0 ? `${waiting} waiting` : null,
     blocked > 0 && !projectId ? `${blocked} blocked` : null,
     typeof loopsAttention === "number" && loopsAttention > 0 ? `${loopsAttention} loops` : null,

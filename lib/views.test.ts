@@ -36,7 +36,7 @@ function decision(id: string, risk: string, createdAt: string | null) {
 }
 
 describe("sortDecisions", () => {
-  it("puts production and security first, then money, then the oldest ordinary decision", () => {
+  it("orders ordinary questions by age regardless of risk", () => {
     const sorted = sortDecisions(
       parse({
         schema: 2,
@@ -51,10 +51,10 @@ describe("sortDecisions", () => {
         ],
       }).decisions,
     );
-    expect(ids(sorted)).toEqual(["old-security", "new-prod", "money", "old-plain", "new-plain", "undated"]);
+    expect(ids(sorted)).toEqual(["old-plain", "old-security", "new-prod", "new-plain", "money", "undated"]);
   });
 
-  it("treats an unrecognised risk as urgent", () => {
+  it("keeps unknown risks in chronological order", () => {
     const sorted = sortDecisions(
       parse({
         schema: 1,
@@ -62,7 +62,7 @@ describe("sortDecisions", () => {
         decisions: [decision("plain", "none", "2026-10-19T10:00:00.000Z"), decision("odd", "prod", "2026-10-20T10:00:00.000Z")],
       }).decisions,
     );
-    expect(ids(sorted)).toEqual(["odd", "plain"]);
+    expect(ids(sorted)).toEqual(["plain", "odd"]);
   });
 
   it("keeps the feed's order for ties and never mutates its input", () => {

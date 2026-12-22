@@ -20,7 +20,18 @@ The standalone view checks bb for running sessions every 12 seconds while
 visible. Moving purple bars identify running sessions. With reduced motion
 enabled the bars stay still. Each row opens its thread. Expand the session count for open, waiting
 and blocked board work. A project view limits workers to that project's board
-links. Session titles stay in the board UI.
+links. A directly linked update shows its age under the session. **Task
+history** identifies a recent update matched by a unique task key in the
+same project and may cover an earlier attempt. Ages refer to those
+updates. **Open assignments** counts all board entries in flight, including
+waiting and blocked work, independently of bb's live session count.
+
+The question, brief and recommendation stay visible on the card. Expand
+**Details** for background and links. See [CARD.md](CARD.md) for the
+brief format and deadline tags. **Reply** pins the question to the
+composer. Close the target to return to your general draft. An edited or
+closed question blocks sending its old draft. Changing targets cancels
+pending dictation.
 
 Enter sends a message and queues it if Lead is busy. **Push now** or
 Cmd/Ctrl+Enter steers the current turn. You can also push a queued message
@@ -61,8 +72,8 @@ their usual manual controls.
   2 need you · 1 blocked" (blocked: a project with a blocked in-flight item).
   It opens on click or tap and remembers open or closed for the window
   (session storage). Each chip shows the decisions waiting and a status,
-  derived from the feed: **Urgent** (a waiting decision with production,
-  security, money or unrecognised risk; destructive colour, warning icon),
+  derived from the feed: **Urgent** (a blocker, urgent tag or imminent or
+  overdue deadline),
   **Needs you** (any other waiting decision; warning colour, clock),
   **Active** (work in flight, a merge today or any activity in 24 hours;
   success colour, half-filled circle) or **Quiet** (nothing in 24 hours;
@@ -73,10 +84,10 @@ their usual manual controls.
   work, coming-up items and recent activity. The side panel has a project
   switcher; the sidebar page uses the chips and a back link.
 - **Needs you now** shows one unanswered card. Use the chevron to fold it
-  away. Open a status count to browse its compact list. **Urgent** uses the
-  existing confirmation rules, with production, security and unrecognised
-  risks first, then money. **Pending** contains the other decisions. Each
-  tier starts with the oldest question. Pick any waiting row to open it.
+  away. Open a status count to browse its compact list. **Urgent** includes explicit
+  urgency, blocked work linked directly to the decision and deadlines due
+  within 24 hours or overdue. **Pending** contains the other decisions.
+  Deadlines sort first within Urgent, then older questions come first. Pick any waiting row to open it.
 - **In progress** shows accepted answers still awaiting Lead, with the exact
   answer and its original delivery receipt. **Completed** shows all outcomes
   retained in the board’s done list, newest first. Project views include only
@@ -109,9 +120,9 @@ their usual manual controls.
 - Tapping an option posts its `phrase`, verbatim, to the lead thread with
   `useSdk().threads.send` under the signed-in user's session, so it is Nick's
   own message. It queues if the lead is mid-turn.
-- `risk` of `production`, `security` or `money` opens a confirmation dialog
-  first. The plugin never approves anything itself; the lead's read-back
-  rules still apply.
+- Production, security, money and unknown risks require confirmation first.
+  The dialog shows the original context and the exact phrase to send.
+  Lead's read-back rules still apply.
 - Once bb accepts an option as sent or queued, the deck advances to the next
   unanswered question. An unconfirmed send stays available and prompts you
   to check the thread and queue before retrying. Reply and Explain keep

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { BOARD_LIMITS, clip, needsConfirmation, type Board, type Decision, type DoneItem } from "@/lib/board";
+import { BOARD_LIMITS, clip, isUrgent, type Board, type Decision, type DoneItem } from "@/lib/board";
 import { formatAgo } from "@/lib/freshness";
 import { completedItems, projectName } from "@/lib/views";
 import { BoardLink } from "./board-link";
@@ -8,7 +8,7 @@ import type { SentMark } from "./use-sent";
 import "./decision-stack.css";
 
 const groups = [
-  { key: "urgent", label: "Urgent", icon: "alert", hint: "Decisions that require confirmation" },
+  { key: "urgent", label: "Urgent", icon: "alert", hint: "Time-sensitive decisions and blockers" },
   { key: "pending", label: "Pending", icon: "clock", hint: "Other decisions waiting for your answer" },
   { key: "progress", label: "In progress", icon: "progress", hint: "Answered, awaiting Lead" },
   { key: "completed", label: "Completed", icon: "check", hint: "Outcomes recorded on the board" },
@@ -35,8 +35,8 @@ export function DecisionStack({
   const toggles = useRef<HTMLDivElement>(null);
   const completed = useMemo(() => completedItems(board, project), [board, project]);
   const lists = {
-    urgent: waiting.filter(needsConfirmation),
-    pending: waiting.filter(d => !needsConfirmation(d)),
+    urgent: waiting.filter(d => isUrgent(d, now)),
+    pending: waiting.filter(d => !isUrgent(d, now)),
     progress,
     completed,
   };
@@ -75,7 +75,7 @@ export function DecisionStack({
     </div>
     {open && <div className="lb-stack-list" role="region" id={panelId} data-group={open}
       key={open} data-testid={"stack-" + open} aria-label={groups.find(g => g.key === open)?.hint}>
-      {open === "urgent" && <div className="lb-stack-note">These decisions require confirmation.</div>}
+      {open === "urgent" && <div className="lb-stack-note">Marked urgent, blocking work or due within 24 hours.</div>}
       {open === "progress" && <div className="lb-stack-note">Waiting for Lead to close these decisions.</div>}
       {open === "completed" ? (
         <CompletedHistory items={completed} now={now} projectLabel={projectLabel} />

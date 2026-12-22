@@ -1,50 +1,47 @@
 # Decision card
 
-One design for a decision the lead needs from Nick, shared by the Lead board
-panel and the bb-voice app. It describes what a card shows and does, not how a
-platform draws it. Both read the same feed: `decisions[]` in `board.json`
-(schemas 1 and 2, `docs/board-schema.md`).
+The Lead board pilot reads decisions from the factory board feed. These
+presentation rules apply to the bb plugin. The voice app may render the
+same questions differently.
 
-![Card states, light](docs/screenshots/cards-360-light.jpg)
-![Card states, dark](docs/screenshots/cards-360-dark.jpg)
+## Writing a decision
+
+Use the title for the question. Write a short first paragraph in `context`
+that names the tradeoff and exactly what an answer authorizes. Separate
+the implementation details with a blank line. Put the recommendation
+on the appropriate option and use its `why` for the reason.
+
+> **When should we schedule reopening?**
+>
+> You’re choosing a date. We’ll ask for a separate approval to switch over.
+>
+> Allow 75–90 minutes for the first session. The read-only check must pass first.
 
 ## Order
 
-Cards are listed most urgent first: production, security and unrecognised
-risk, then everything else; oldest first within each group. Ties keep the
-feed's order.
+Urgent questions come first. Use a whole `tag` segment of `Urgent`, `Blocker`
+or `Blocking` for an explicit signal. A UTC tag such as
+`Release · Due 2026-12-23T17:00Z` becomes urgent in the last 24 hours
+and stays urgent when overdue. Separate segments with `·` or `|`. A primary
+link to a blocked worker thread also flags urgency. Expiration, age and risk
+alone do not establish a deadline. Within urgent questions, the earliest
+deadline comes first. Otherwise the oldest question comes first.
 
-## Anatomy, top to bottom
+## Anatomy
 
-1. **Urgency edge.** A coloured edge on the leading side when the risk is
-   `production`, `security`, `money` or unrecognised. The risk badge says the
-   same in words.
-2. **Title**, linked when the decision has a `link`. **Tag** at the trailing
-   side: `tag`, or the project's display name when the tag is empty, or
-   "Machine hygiene" for a hygiene card.
-3. **Meta line:**
-   - **Risk badge** (warning icon + word): Production, Security, Money,
-     Staging or Unrecognised risk. No badge for `none`.
-   - **Age:** clock icon + "asked N ago" from `createdAt` ("just now", "12 min
-     ago", "3 h ago", "2 d ago"). Over 24 hours it is emphasised and gains an
-     "over a day" flag.
-   - **Project** display name, where cards from several projects are mixed.
-   - **New** badge, first, with a highlight ring for 10 seconds when the
-     decision arrived since the panel opened.
-4. **Context.** URLs and thread ids in it are links. A machine-hygiene card
-   (`tag: machine-hygiene`) shows one summary line instead, such as
-   "cloudroom2: 6 unused images, 705 MB", with the inventory and policy text
-   under a collapsed **Details**.
-5. **Options:** one button per option, in feed order. The recommended option
-   is filled (primary style) and starts with **★**; the others are outlined.
-6. **Recommendation:** "**Recommended: <label>** because <why>" (a leading
-   "because" in `why` is not repeated).
-7. **Links:** each `links[]` entry as a small labelled link with an icon for its
-   kind (below).
-8. **Actions:** read aloud, push-to-talk, **Reply** and **Explain**, at the
-   trailing side.
-9. **Reply box** (when open): the reference line it will start with, a text
-   box, and Close / Send.
+1. The question, topic, risk, time asked and project identify the decision.
+   A label and coloured edge identify urgency. Confirmation follows risk.
+2. The brief and recommended choice appear above the options. A star and
+   accessible description identify the recommended button. The plugin
+   displays the author's reason and never invents a rationale.
+3. **Details** contains the background, supporting links and any machine
+   inventory. Single paragraphs up to 220 characters stay on the card.
+   Longer paragraphs can preview a short opening sentence. Details keeps
+   the full text in that case.
+4. Sensitive choices show a confirmation step with the exact phrase and the
+   original context. Replying or requesting an explanation keeps the card open.
+5. **Reply** attaches the question to the main composer. Leaving the reply
+   restores general chat. The side panel keeps its inline editor.
 
 ## Links
 
@@ -68,7 +65,7 @@ words.
 | Microphone | "Hold to talk about: <title>" / "Recording… release to stop" / "Transcribing…" | Hold to record; the text is added to this card's reply box for editing. |
 | Speech bubble + "Reply" | "Reply: <title>" | Opens the reply box. |
 | "Explain" | "Explain: <title>" | Sends `explain <decision id>`. |
-| ★ | (part of the option's label) | Marks the recommended option. |
+| ★ | Recommended option | Marks the recommended option. |
 | Warning triangle | (part of the risk badge) | Marks a risk. |
 | Clock | (part of the age) | Marks the age. |
 
@@ -100,7 +97,8 @@ Nick acts. Nothing is sent automatically.
 | --- | --- | --- |
 | Ready | default | the options, enabled |
 | Sending | an option is being sent | the options disabled |
-| Sent | after an option was sent | "Sent: waiting for the lead. You said "<phrase>"" instead of the options, until the feed drops or changes the decision |
+| In progress | bb accepted the answer | The next open question appears and the receipt is available in the stack. |
+| Completed | The board records an outcome | The outcome appears in the collapsed history. |
 | Malformed | an empty phrase, one with leading or trailing spaces, one over 500 characters, more than 8 options, or none | the options disabled, with "Malformed option: …" |
 | Needs repair | `invalidLegacy` | the options disabled, with "Needs repair: <invalidReason>" |
 | Unreadable | the decision could not be parsed | "Needs repair: the panel could not read this decision"; no options and no actions |

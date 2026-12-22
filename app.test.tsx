@@ -176,13 +176,8 @@ describe("lead board panel", () => {
     expect(other.dataset.recommended).toBeUndefined();
     expect(other.textContent).not.toContain("★");
     expect(other.className).not.toContain("bg-foreground");
-    expect(
-      card.getByText((_, node) =>
-        node?.tagName === "P" &&
-        node.textContent ===
-          "Recommended: Start now because it is the biggest fix for the time it takes, and fully reversible",
-      ),
-    ).toBeTruthy();
+    expect(card.getByText(/it is the biggest fix for the time it takes, and fully reversible/)).toBeTruthy();
+    expect(rec.getAttribute("aria-describedby")).toBeTruthy();
   });
 
   it("sends the exact phrase, removes the answered card, and keeps its progress collapsed", async () => {
@@ -324,10 +319,13 @@ describe("lead board panel", () => {
   it.each(["security", "money"])("asks for confirmation for %s risk too", async (risk) => {
     const board = fixture();
     (board.decisions[0] as { risk: string }).risk = risk;
+    const condition = "Wait for independent approval before switching.";
+    (board.decisions[0] as { context: string }).context = "Decide on timing.\n\n" + condition;
     const { slot, send } = await renderBoard(board);
     const card = within(await findDeckCard(slot, "Rotate the demo tokens"));
     fireEvent.click(card.getByRole("button", { name: "Start now" }));
-    await slot.findByRole("dialog");
+    const dialog = await slot.findByRole("dialog");
+    expect(dialog.textContent).toContain(condition);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -470,7 +468,7 @@ describe("lead board panel", () => {
     const card = within(await slot.findByRole("article", { name: "Confirm the demo export is saved" }));
     expect(card.getByText("Demo").className).toBe("lb-tag");
     expect(card.getByRole("button", { name: "Saved" }).dataset.recommended).toBe("true");
-    expect(card.getByText((_, node) => node?.tagName === "P" && node.textContent === "Recommended: Saved")).toBeTruthy();
+    expect(card.getByText("Recommended option")).toBeTruthy();
     expect(slot.container.querySelector(".lb-ctx")).toBeNull();
   });
 
@@ -710,7 +708,7 @@ describe("legacy decisions TYP-1568 flags as invalid", () => {
     );
     const card = await findDeckCard(slot, title);
     expect(card.querySelector(".lb-title")!.textContent).toHaveLength(BOARD_LIMITS.decision.title);
-    expect(card.querySelector(".lb-ctx")!.textContent).toHaveLength(BOARD_LIMITS.decision.context);
+    expect(card.querySelector("details.lb-decision-details")?.textContent).toContain("c".repeat(3000));
     expect(within(card).getByText("Needs repair: duplicate phrases")).toBeTruthy();
     const buttons = within(within(card).getByRole("group", { name: "Options" })).getAllByRole("button") as HTMLButtonElement[];
     expect(buttons).toHaveLength(2);
@@ -800,6 +798,29 @@ describe("push-to-talk", () => {
     fireEvent.click(slot.getByRole("button", { name: "Send as my message" }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(sentText(send.mock.calls[0]!)).toBe("demo tokens: later today");
+  });
+
+  it("never puts a late reply transcription into general chat", async () => {
+    const app = await loadPluginApp(() => import("./app"));
+    const fake = boardHost(fixture());
+    const transcription = deferred<{ text: string }>();
+    fake.transcribeVoice.mockReturnValueOnce(transcription.promise);
+    const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, {
+      settings: { ...TEST_SETTINGS, voice: true },
+      sdk: { files: fake.files, threads: { send: fake.send, timeline: async () => ({ rows: [] }) },
+        system: { transcribeVoice: fake.transcribeVoice } } as unknown as RenderSlotOptions["sdk"],
+    });
+    const card = await findDeckCard(slot, "Rotate the demo tokens");
+    fireEvent.click(within(card).getByRole("button", { name: "Reply: Rotate the demo tokens" }));
+    const mic = slot.getByRole("button", { name: "Hold to dictate a reply" });
+    fireEvent.pointerDown(mic);
+    await act(async () => microphone.resolve(stream));
+    fireEvent.pointerUp(await slot.findByRole("button", { name: /Recording/ }));
+    await waitFor(() => expect(fake.transcribeVoice).toHaveBeenCalledTimes(1));
+    fireEvent.click(slot.getByRole("button", { name: "Return to general chat" }));
+    await act(async () => transcription.resolve({ text: "A private follow-up." }));
+    expect((slot.getByRole("textbox", { name: "Message the lead" }) as HTMLTextAreaElement).value).toBe("");
+    expect(fake.send).not.toHaveBeenCalled();
   });
 
   it("records nothing when released while the microphone is still opening", async () => {

@@ -2,7 +2,7 @@
 // helpers the panel uses. The file is written by the lead, so it is parsed here
 // at the boundary and everything downstream works with typed values.
 import { z } from "zod";
-import { STALE_AFTER_MS } from "./config";
+import { isThreadId, STALE_AFTER_MS } from "./config";
 
 // No length limits at parse time: an overlong field must never hide the board.
 // Long text is clipped for display only; phrases are never altered.
@@ -115,7 +115,7 @@ const decisionSchema = z.object({
   needs: z.object({ ref: z.string() }).optional().catch(undefined),
 });
 
-type ParsedDecision = z.infer<typeof decisionSchema> & { unreadable?: true };
+type ParsedDecision = z.infer<typeof decisionSchema> & { unreadable?: true; blocksWork?: true };
 
 /**
  * Each decision parses on its own: one the panel cannot read becomes a
@@ -335,6 +335,14 @@ export function parseBoard(content: string): ParseResult {
     const where = issue?.path.length ? issue.path.join(".") : "board";
     return { ok: false, error: `board.json is invalid at ${where}: ${issue?.message ?? "unknown"}.` };
   }
+  // A blocker elsewhere in the same project says nothing about this ask.
+  // Only match the primary worker thread on this card, never support links.
+  const blocked = new Set(parsed.data.inFlight.flatMap(group =>
+    group.items.filter(item => item.state === "blocked" && item.link?.startsWith("thread:") &&
+      isThreadId(item.link.slice(7))).map(item => item.link)));
+  for (const decision of parsed.data.decisions) {
+    if (decision.link && blocked.has(decision.link)) decision.blocksWork = true;
+  }
   return { ok: true, board: parsed.data };
 }
 
@@ -377,6 +385,30 @@ export function needsRepair(decision: Decision): boolean {
 /** Whether any option of this decision may be sent at all. */
 export function canSend(decision: Decision): boolean {
   return !needsRepair(decision) && !hasMalformedOption(decision);
+}
+
+// The writer supports tags, but no due-date field. A tag segment may state an
+// explicit deadline. The five-day auto-renewal expiry is never a user deadline.
+export function decisionDeadline(decision: Decision): number | null {
+  for (const tag of decision.tag?.split(/[·|]/) ?? []) {
+    const due = /^due (\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?Z)$/i.exec(tag.trim())?.[1];
+    if (!due) continue;
+    const at = Date.parse(due);
+    if (Number.isFinite(at) && new Date(at).toISOString().startsWith(due.slice(0, 10))) return at;
+  }
+  return null;
+}
+
+export function decisionUrgency(decision: Decision, now: number): string | null {
+  const at = decisionDeadline(decision);
+  if (at !== null && at - now <= 86_400_000) return at <= now ? "Overdue" : "Due soon";
+  const tags = decision.tag?.split(/[·|]/).map(tag => tag.trim().toLowerCase()) ?? [];
+  if (decision.blocksWork || tags.includes("blocker") || tags.includes("blocking")) return "Blocking work";
+  return tags.includes("urgent") ? "Urgent" : null;
+}
+
+export function isUrgent(decision: Decision, now: number): boolean {
+  return decisionUrgency(decision, now) !== null;
 }
 
 export function needsConfirmation(decision: Decision): boolean {

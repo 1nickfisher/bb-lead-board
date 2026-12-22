@@ -977,8 +977,8 @@ button.lb-gate:hover .lb-gate-name {
   width: 12px;
   height: 12px;
 }
-.lb-risk-urgent .lb-glyph {
-  color: var(--attention, var(--destructive));
+.lb-risk-confirm .lb-glyph {
+  color: var(--lb-violet, var(--muted-foreground));
 }
 
 /* ---------- Projects accordion and status chips (TYP-1869) ---------- */
@@ -1645,8 +1645,21 @@ button.lb-gate:hover .lb-gate-name {
 .lb-compose-wrap { flex: 1 1 12rem; min-width: 0; }
 .lb-corner-wrap { width: 100%; }
 .lb-chat-page .lb-stage-hdr { align-items: center; }
-.lb-chat-page .lb-stage-main { gap: 1.25rem; min-height: 0; padding: 1.25rem 0 .5rem; }
-.lb-chat-page .lb-stage-foot { margin-top: 0; gap: 1.25rem; }
+/* Let tall cards scroll behind the composer, with no negative space
+   shared between the activity list and the decision stack. */
+.lb-chat-page .lb-stage-behind {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.lb-chat-page .lb-stage-behind > * { flex-shrink: 0; }
+.lb-chat-page .lb-stage-main { gap: 1rem; min-height: 0; flex-shrink: 1; justify-content: safe center; padding: 1rem 0 .5rem; }
+.lb-chat-page .lb-stage-main > .lb-deck { flex-shrink: 0; }
+.lb-chat-page .lb-chat-scroll { min-height: min(3.5rem, 14vh); overscroll-behavior: auto; }
+.lb-chat-page .lb-stage-foot { margin-top: 0; gap: .8rem; flex-shrink: 0; }
 .lb-chat-page .lb-chat-controls, .lb-chat-page .lb-composer, .lb-chat-page .lb-deck { max-width: 40rem; }
 .lb-chat-page .lb-composer { box-sizing: border-box; border-radius: 1.25rem; padding: 8px 10px 8px 16px; }
 .lb-chat-page .lb-composer-input {
@@ -1685,7 +1698,7 @@ button.lb-gate:hover .lb-gate-name {
 .lb-chat-scroll > .lb-conversation { flex-shrink: 0; }
 .lb-chat-page .lb-conversation-pair p { font-size: .9rem; line-height: 1.55; }
 .lb-chat-page .lb-conversation-pair { gap: .6rem; }
-.lb-welcome .lb-stage-main { justify-content: flex-end; }
+.lb-chat-page.lb-welcome .lb-stage-main { justify-content: flex-end; }
 .lb-welcome .lb-stage-foot { flex: 1 1 auto; justify-content: space-between; }
 .lb-welcome-copy { text-align: center; }
 .lb-welcome-copy h1 { margin: 0; font-weight: 550; letter-spacing: -.035em; font-size: clamp(1.5rem, 3.5vw, 2.1rem); }
@@ -1705,3 +1718,18 @@ button.lb-gate:hover .lb-gate-name {
   z-index: 41;
 }
 .lb-chat-page:has(.lb-live-call[data-active="true"]) .lb-drawer { max-height: min(70vh, 640px); }
+
+/* A targeted reply stays visibly attached to its question as the deck moves. */
+.lb-reply-target {
+  display: flex; align-items: center; gap: .5rem; min-width: 0; margin-bottom: .45rem;
+  padding: .35rem .6rem .35rem .8rem; border-radius: .8rem;
+  background: var(--lb-tint); color: var(--lb-violet); font-size: .81rem; line-height: 1.4;
+}
+.lb-reply-target > svg, .lb-reply-ref svg { flex: none; height: .95rem; width: .95rem; vertical-align: middle; }
+.lb-reply-target > span { overflow-wrap: anywhere; flex: 1; min-width: 0; }
+.lb-reply-target strong { color: var(--foreground); font-weight: 550; }
+.lb-reply-target button {
+  background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 1.15rem;
+  border-radius: .45rem; padding: 0; width: 2rem; height: 2rem; flex: none;
+}
+.lb-reply-target button:hover { background: var(--lb-tint); }

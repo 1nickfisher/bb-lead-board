@@ -45,7 +45,7 @@
       "id": "demo-release",
       "title": "Release Demo 1.2 to production",
       "project": "demo",
-      "tag": "Release",
+      "tag": "Release · Blocker",
       "context": "Staging accepted. The lead reads the release back before it runs.",
       "options": [
         { "label": "Hold", "phrase": "demo release: hold", "recommended": false, "why": null },
