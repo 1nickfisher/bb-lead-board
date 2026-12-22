@@ -349,6 +349,31 @@ describe("Open workspace stage (Step 2)", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("searches across all completed entries while rendering a compact first batch", async () => {
+    const done = Array.from({ length: 2101 }, (_, i) => ({
+      text: "Outcome " + i, decision: "record-" + i, project: i === 2100 ? "demo" : null,
+    }));
+    const { slot, send } = await renderStage({ ...fixtureV2, done });
+    const toggle = await slot.findByRole("button", { name: "Completed 2101" });
+    fireEvent.click(toggle);
+    const history = slot.getByTestId("stack-completed");
+    expect(history.querySelectorAll(".lb-stack-row")).toHaveLength(12);
+    fireEvent.click(within(history).getByRole("button", { name: "Show 12 more" }));
+    expect(history.querySelectorAll(".lb-stack-row")).toHaveLength(24);
+    const search = within(history).getByRole("searchbox", { name: "Search completed" });
+    for (const value of ["record-2100", "OUTCOME 2100", "Demo clinic"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(history.querySelectorAll(".lb-stack-row")).toHaveLength(1);
+      expect(history.textContent).toContain("Outcome 2100");
+    }
+    fireEvent.change(search, { target: { value: "no matches here" } });
+    expect(history.textContent).toContain("No matching outcomes.");
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(slot.getByTestId("stack-completed").querySelectorAll(".lb-stack-row")).toHaveLength(12);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("scopes history by project and leaves an earlier outcome separate from a re-ask", async () => {
     const { slot } = await renderStage({ ...fixtureV2, done: [
       { ...fixtureV2.done[0], project: "Demo clinic", decision: "demo-release" },

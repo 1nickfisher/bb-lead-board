@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef } from "react";
-import { BOARD_LIMITS, clip, needsConfirmation, type Board, type Decision } from "@/lib/board";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { BOARD_LIMITS, clip, needsConfirmation, type Board, type Decision, type DoneItem } from "@/lib/board";
 import { formatAgo } from "@/lib/freshness";
 import { completedItems, projectName } from "@/lib/views";
 import { BoardLink } from "./board-link";
@@ -77,11 +77,8 @@ export function DecisionStack({
       key={open} data-testid={"stack-" + open} aria-label={groups.find(g => g.key === open)?.hint}>
       {open === "urgent" && <div className="lb-stack-note">These decisions require confirmation.</div>}
       {open === "progress" && <div className="lb-stack-note">Waiting for Lead to close these decisions.</div>}
-      {open === "completed" ? completed.map((item, index) =>
-        <div className="lb-stack-row" key={index}>
-          <BoardLink href={item.link}>{clip(item.text, BOARD_LIMITS.done.text)}</BoardLink>
-          <small>{[projectLabel(item.project), item.at && formatAgo(item.at, now)].filter(Boolean).join(" · ")}</small>
-        </div>
+      {open === "completed" ? (
+        <CompletedHistory items={completed} now={now} projectLabel={projectLabel} />
       ) : open === "progress" ? progress.map(({ decision, mark }) =>
         <div className="lb-stack-row" key={decision.id}>
           <span>{clip(decision.title, BOARD_LIMITS.decision.title)}</span>
@@ -99,4 +96,36 @@ export function DecisionStack({
       )}
     </div>}
   </div>;
+}
+
+const HISTORY_BATCH = 12;
+
+function CompletedHistory({ items, now, projectLabel }: {
+  items: DoneItem[];
+  now: number;
+  projectLabel: (id?: string | null) => string | null;
+}) {
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(HISTORY_BATCH);
+  const needle = query.trim().toLowerCase();
+  const matches = needle ? items.filter(item =>
+    [item.text, item.project, projectLabel(item.project), item.decision].some(field => field?.toLowerCase().includes(needle))
+  ) : items;
+  const more = Math.min(HISTORY_BATCH, matches.length - limit);
+  return <>
+    {items.length > HISTORY_BATCH && <div className="lb-history-search">
+      <input type="search" aria-label="Search completed" placeholder="Search completed" value={query}
+        onChange={event => { setQuery(event.target.value); setLimit(HISTORY_BATCH); }} />
+      <span role="status">{Math.min(limit, matches.length)} of {matches.length}</span>
+    </div>}
+    {!matches.length && <div className="lb-stack-note">No matching outcomes.</div>}
+    {matches.slice(0, limit).map((item, index) =>
+      <div className="lb-stack-row" key={index}>
+        <BoardLink href={item.link}>{clip(item.text, BOARD_LIMITS.done.text)}</BoardLink>
+        <small>{[projectLabel(item.project), item.at && formatAgo(item.at, now)].filter(Boolean).join(" · ")}</small>
+      </div>
+    )}
+    {more > 0 && <button type="button" className="lb-history-more"
+      onClick={() => setLimit(limit + HISTORY_BATCH)}>Show {more} more</button>}
+  </>;
 }

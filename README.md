@@ -80,7 +80,9 @@ their usual manual controls.
 - **In progress** shows accepted answers still awaiting Lead, with the exact
   answer and its original delivery receipt. **Completed** shows all outcomes
   retained in the board’s done list, newest first. Project views include only
-  their own recorded outcomes. Both lists start collapsed.
+  their own recorded outcomes. Both lists start collapsed. Long histories
+  show the first 12 outcomes with a search across all retained outcomes by
+  text, decision ID or project, and a button to show the next batch.
 - **Recent** sorts: Newest (default); Oldest waiting (blocked events, longest
   waiting first, then the rest newest first); By project (feed order); Needs
   Nick first (events from projects with a waiting decision first). The home
