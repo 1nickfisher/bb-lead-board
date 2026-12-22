@@ -270,7 +270,13 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
           <span className="lb-muted" data-testid="freshness">{fresh ? fresh.label : loading ? "loading…" : ""}</span>
           <span className="lb-hdr-btns">
             <SoundToggle />
-            {page && <button className="lb-thread-link" type="button" onClick={() => navigate.toThread(config.leadThreadId)}>Full thread</button>}
+            {page ? (
+              <button className="lb-thread-link" type="button" onClick={() => navigate.toThread(config.leadThreadId)}>Full thread</button>
+            ) : (
+              <IconButton label="Open full Lead board" onClick={() => navigate.toPluginPanel("board")}>
+                <Icon name="Maximize2" className="size-4" />
+              </IconButton>
+            )}
             {config.voice && !callActive ? (
               <VoiceButtons board={board} onNote={page ? undefined : (text) => setNote((previous) => (previous ? `${previous} ${text}` : text))} />
             ) : null}

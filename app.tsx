@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import { isReady, resolveConfig } from "@/lib/config";
 import { definePluginApp, useBbContext, useBbNavigate, useSettings } from "@get-bb/plugin-sdk/app";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { LeadBoard, LeadBoardPage } from "@/components/lead-board";
 
 // App overlays survive navigation. Consider only the initial bare Home route
@@ -33,7 +35,26 @@ function LeadHome() {
   return null;
 }
 
+function BackToBoard({ threadId, isCompactViewport }: { threadId: string; isCompactViewport: boolean }) {
+  const { values, isLoading } = useSettings();
+  const navigate = useBbNavigate();
+  const config = resolveConfig(values);
+  if (isLoading || !isReady(config) || threadId !== config.leadThreadId) return null;
+  return (
+    <Button type="button" variant="ghost" size={isCompactViewport ? "icon" : "sm"}
+      aria-label="Back to Lead board" onClick={() => navigate.toPluginPanel("board")}>
+      <Icon name="PanelsTopLeft" className="size-4" />
+      {!isCompactViewport && "Back to board"}
+    </Button>
+  );
+}
+
 export default definePluginApp((app) => {
+  app.slots.experimental_threadHeaderAction?.({
+    id: "back-to-lead-board",
+    title: "Lead board navigation",
+    component: BackToBoard,
+  });
   app.slots.experimental_appOverlay({ id: "lead-home", component: LeadHome });
   app.slots.threadPanelAction({
     id: "lead-board",

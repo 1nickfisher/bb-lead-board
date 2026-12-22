@@ -40,3 +40,21 @@ it("leaves restored threads, projects, deep links and intervening navigation alo
   expect(bareHome(home, home, null, "project_test")).toBe(false);
   expect(bareHome(home, home+"threads/1", null, null)).toBe(false);
 });
+
+it("returns to the board from the Lead header only, even with the sidebar collapsed", async () => {
+  const app = await loadPluginApp(() => import("./app"));
+  const action = app.threadHeaderActions.find((item) => item.id === "back-to-lead-board")!;
+  const show = (threadId: string, isCompactViewport: boolean) =>
+    renderSlot(action, { threadId, projectId: "proj_test", isCompactViewport }, { settings });
+  const other = show("thr_other", false);
+  expect(other.queryByRole("button", { name: "Back to Lead board" })).toBeNull();
+  for (const compact of [false, true]) {
+    const slot = show(settings.leadThreadId, compact);
+    const button = slot.getByRole("button", { name: "Back to Lead board" });
+    expect(button.textContent).toBe(compact ? "" : "Back to board");
+    expect(slot.inspection.navigateCalls).toEqual([]);
+    fireEvent.click(button);
+    expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "board" }]);
+    slot.unmount();
+  }
+});

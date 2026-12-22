@@ -104,6 +104,12 @@ describe("lead board panel", () => {
     expect(app.navPanels.map((panel) => panel.path)).toEqual(["board"]);
   });
 
+  it("opens the full board directly from a working thread panel", async () => {
+    const { slot } = await renderBoard(fixture());
+    fireEvent.click(await slot.findByRole("button", { name: "Open full Lead board" }));
+    expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "board" }]);
+  });
+
   it("shows only the cards the needs feed lists: a held, expired or lead-owned card stays hidden", async () => {
     const board = fixture();
     const decisions = board.decisions as Record<string, unknown>[];

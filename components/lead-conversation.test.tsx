@@ -80,6 +80,76 @@ it("hides scheduled posts without attributing their shared reply to a person", a
   expect(view.textContent).not.toContain("Reply pending or unavailable");
 });
 
+it("keeps factory dispatches and their replies out of an otherwise human conversation", async () => {
+  timeline.mockResolvedValue({ rows: [
+    user("job", "t1", 1, "Steer Clyde audit: ROC #12 at 0123456789ab has unrecognized Clyde review 345"),
+    answer("result", "t1", 2, "System reply"),
+    { kind: "turn", turnId: "t1", status: "completed" },
+    user("queue", "t2", 3, "Queue status\nFull report (12 open, 1 not named here): /tmp/expedite-report.txt"),
+    user("review", "t3", 4, "Factory review `thr_example` for TEST-1 at `abcdef012345` has missing fields"),
+    user("person", "t4", 5, "What did the Clyde audit find?"),
+  ] });
+  const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
+  await waitFor(() => expect(result.current.hasMessages).toBe(true));
+  const view = preview(result.current.timeline);
+  expect(view.querySelectorAll(".lb-conversation-user")).toHaveLength(1);
+  expect(view.textContent).toContain("What did the Clyde audit find?");
+  expect(view.textContent).not.toContain("System reply");
+});
+
+it("hides combined parked daily and weekly reports even when the CLI tell looks like a user message", async () => {
+  const report = "Parked work daily report 2026-12-21T12:00:00Z\nFor the lead\n- Past reviewBy: SAMPLE-1 (2026-12-20T00:00:00Z). Next action: review\n"
+    + "- Unknown: SAMPLE-1: check condition: pending\n".repeat(250)
+    + "\nParked work weekly digest 2026-W52\nFor the lead\n- SAMPLE-1: needs-decision; 2 renewals; reviewBy 2026-12-20T00:00:00Z; resume when review; next: decide\n";
+  timeline.mockResolvedValue({ rows: [
+    user("parked", "t1", 1, report),
+    answer("automated-reply", "t1", 2, "Report acknowledged"),
+    { kind: "turn", turnId: "t1", status: "completed" },
+  ] });
+  const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
+  await waitFor(() => expect(timeline).toHaveBeenCalled());
+  expect(result.current.hasMessages).toBe(false);
+  expect(preview(result.current.timeline).textContent).not.toContain("Report acknowledged");
+});
+
+it("hides a weekly-only report and does not pair a grouped answer with a nearby human request", async () => {
+  timeline.mockResolvedValue({ rows: [
+    user("weekly", "t1", 1, "Parked work weekly digest 2026-W52\nFor private steward review\n- No park records.\n"),
+    user("weekly-with-record", "t2", 2, "Parked work weekly digest 2026-W52\nFor the lead\n- [Needs Nick] SAMPLE-1: needs-decision; 2 renewals; reviewBy 2026-12-20T00:00:00Z; resume when review; next: decide\n"),
+    user("human", "t1", 3, "Can we review this together?"),
+    answer("grouped-reply", "t1", 4, "Grouped report reply"),
+    { kind: "turn", turnId: "t1", status: "completed" },
+  ] });
+  const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
+  await waitFor(() => expect(result.current.hasMessages).toBe(true));
+  const view = preview(result.current.timeline);
+  expect(Array.from(view.querySelectorAll(".lb-conversation-user"), (node) => node.textContent)).toEqual(["Can we review this together?"]);
+  expect(view.textContent).not.toContain("Grouped report reply");
+});
+
+it("keeps human discussion and voice messages visible while hiding commands", async () => {
+  timeline.mockResolvedValue({ rows: [
+    user("question", "t1", 1, "Can you explain the Parked work daily report 2026-12-21T12:00:00Z?"),
+    answer("reply", "t1", 2, "Yes, let's review it."),
+    { kind: "turn", turnId: "t1", status: "completed" },
+    user("near-match", "t2", 3, "Parked work weekly digest 2026-W52\nFor the lead: please summarize it"),
+    user("voice", "t3", 4, "[voice relay] Parked work weekly digest 2026-W52\nFor the lead\nWhat changed?"),
+    { ...user("command", "t4", 5, "/review"), mentions: [{ resource: { kind: "command" } }] },
+    user("header-question", "t5", 6, "Parked work daily report 2026-12-21T12:00:00Z\nFor the lead\nWhat changed?"),
+  ] });
+  const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
+  await waitFor(() => expect(result.current.hasMessages).toBe(true));
+  const view = preview(result.current.timeline);
+  expect(Array.from(view.querySelectorAll(".lb-conversation-user"), (node) => node.textContent)).toEqual([
+    "Can you explain the Parked work daily report 2026-12-21T12:00:00Z?",
+    "Parked work weekly digest 2026-W52\nFor the lead: please summarize it",
+    "[voice relay] Parked work weekly digest 2026-W52\nFor the lead\nWhat changed?",
+    "Parked work daily report 2026-12-21T12:00:00Z\nFor the lead\nWhat changed?",
+  ]);
+  expect(view.textContent).toContain("Yes, let's review it.");
+  expect(view.textContent).not.toContain("/review");
+});
+
 it("does not pair a grouped turn answer with either request", async () => {
   timeline.mockResolvedValue({ rows: [user("u1", "t1", 1, "First"), user("u2", "t1", 2, "Second"), answer("a1", "t1", 3, "Combined reply"), { kind: "turn", turnId: "t1", status: "completed" }] });
   const { result } = renderHook(() => useLeadConversation("thr_lead1", true));

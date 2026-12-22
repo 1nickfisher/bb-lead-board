@@ -6,8 +6,24 @@ type Chat = { id: string; kind: "conversation"; role: "user" | "assistant"; text
 type Turn = { kind: "turn"; turnId: string; status: string; children?: unknown[] | null };
 type Receipt = { key: number; text: string; state: "sending" | "queued" | "retrying" | "failed" | "sent" | "uncertain" | "resolved"; queuedId?: string; afterSeq: number; resolvedRowId?: string };
 const LIMIT = 12;
-// Scheduled CLI posts can arrive as ordinary, unlabeled user messages.
+// Timeline conversation rows do not expose dispatch origin. CLI tells can look like
+// ordinary user messages, so recognize only known generated message envelopes.
 const automatedPost = /^\s*(?:\[bb (?:automation due|message from thread):[^\]]+\]|weekly security review: [^\n]+ (?:report attached to |reviewer finished without a security report|blocked for 7 days:)|red ci: [^\n]+\r?\nhttps?:\/\/)/i;
+const parkedDailyReport = /^Parked work daily report \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\r?\nFor (?:the lead|private steward review)\r?\n- (?:Ready:|Past reviewBy:|Orphan:|Unknown:|No ready, overdue or orphan records\.)/;
+const parkedWeeklyDigest = /^Parked work weekly digest \d{4}-W\d{2}\r?\nFor (?:the lead|private steward review)\r?\n- (?:(?:\[Needs Nick\] )?[A-Z][A-Z0-9]{0,9}-[1-9][0-9]*:|No park records\.)/;
+
+const clydeNotice = /^(?:Steer )?Clyde(?: audit:| re-review failed:| poster mismatch:| approved| repost| could not post|'s second reviewer could not launch for) ROC #\d+ at [a-f0-9]{7,64}\b/i;
+const expediteNotice = /\nFull report \(\d+ open, \d+ not named here\): [^\r\n]*\/expedite-report\.txt\s*$/;
+const reviewNotice = /^Factory review `thr_[a-z0-9]+` for [A-Z][A-Z0-9]+-\d+ at `[a-f0-9]{7,64}` /;
+const notices = [automatedPost, parkedDailyReport, parkedWeeklyDigest, clydeNotice, expediteNotice, reviewNotice];
+
+function isChatRequest(row: Chat) {
+  return row.initiator === "user" && row.senderThreadId == null &&
+    row.systemMessageKind === "unlabeled" && row.turnRequest?.kind === "message" &&
+    row.turnRequest.status !== "rejected" &&
+    !row.mentions?.some((mention) => mention.resource?.kind === "command") &&
+    !notices.some((pattern) => pattern.test(row.text.trimStart()));
+}
 
 function conversation(rows: unknown[]) {
   const chats: Chat[] = [];
@@ -26,7 +42,7 @@ function conversation(rows: unknown[]) {
   visit(rows);
   const ordered = [...new Map(chats.map((row) => [row.id, row])).values()].sort((a, b) => a.sourceSeqStart - b.sourceSeqStart);
   const requests = ordered.filter((row) => row.role === "user");
-  const users = requests.filter((row) => !automatedPost.test(row.text) && row.initiator === "user" && row.senderThreadId == null && row.systemMessageKind === "unlabeled" && row.turnRequest?.kind === "message" && row.turnRequest.status !== "rejected" && !row.mentions?.some((mention) => mention.resource?.kind === "command"));
+  const users = requests.filter(isChatRequest);
   const entries = users.slice(-LIMIT).map((user) => {
     const uniqueTurn = user.turnId && requests.filter((row) => row.turnId === user.turnId).length === 1;
     // Turn identity, rather than adjacency, prevents a background reply from being paired with Nick's message.
