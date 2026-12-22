@@ -304,3 +304,21 @@ it("shows exhausted queue delivery as failure while retrying remains pending", a
   await waitFor(() => expect(preview(result.current.timeline).textContent).toContain("Queue failed"));
   expect(preview(result.current.timeline).textContent).toContain("Open full Lead thread");
 });
+
+it("hides automated uptime recoveries while keeping questions and failure alerts", async () => {
+  const notice = "uptime: sample/lab recovered (HTTP 200) https://lab.example.test";
+  timeline.mockResolvedValue({ rows: [
+    user("job", "t1", 1, notice),
+    answer("auto", "t1", 2, "Service restored"),
+    { kind: "turn", turnId: "t1", status: "completed" },
+    user("human", "t2", 3, "What caused this " + notice),
+    user("error", "t3", 4, "uptime: sample/lab failing (HTTP 503) https://lab.example.test"),
+  ] });
+  const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
+  await waitFor(() => expect(result.current.hasMessages).toBe(true));
+  const view = preview(result.current.timeline);
+  expect(view.querySelectorAll(".lb-conversation-user")).toHaveLength(2);
+  expect(view.textContent).toContain("What caused this");
+  expect(view.textContent).toContain("failing");
+  expect(view.textContent).not.toContain("Service restored");
+});

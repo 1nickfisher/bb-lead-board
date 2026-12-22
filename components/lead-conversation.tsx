@@ -16,7 +16,9 @@ const parkedWeeklyDigest = /^Parked work weekly digest \d{4}-W\d{2}\r?\nFor (?:t
 const clydeNotice = /^(?:Steer )?Clyde(?: audit:| re-review failed:| poster mismatch:| approved| repost| could not post|'s second reviewer could not launch for) ROC #\d+ at [a-f0-9]{7,64}\b/i;
 const expediteNotice = /\nFull report \(\d+ open, \d+ not named here\): [^\r\n]*\/expedite-report\.txt\s*$/;
 const reviewNotice = /^Factory review `thr_[a-z0-9]+` for [A-Z][A-Z0-9]+-\d+ at `[a-f0-9]{7,64}` /;
-const notices = [automatedPost, parkedDailyReport, parkedWeeklyDigest, clydeNotice, expediteNotice, reviewNotice];
+// Routine recovery notices remain in Full thread. Keep failures and human questions visible.
+const recoveryNotice = /^uptime: [^\r\n]+ recovered \(HTTP \d{3}\) https?:\/\/\S+\s*$/;
+const notices = [recoveryNotice, automatedPost, parkedDailyReport, parkedWeeklyDigest, clydeNotice, expediteNotice, reviewNotice];
 
 function isChatRequest(row: Chat) {
   return row.initiator === "user" && row.senderThreadId == null &&

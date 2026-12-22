@@ -112,3 +112,17 @@ it("keeps every active session visible when labels need multiple batches", async
   fireEvent.click(last);
   expect(navigate.toThread).toHaveBeenCalledWith("thr_session26");
 });
+
+it("strips factory creation tokens and duplicate issue keys from live labels only", async () => {
+  listRunning.mockResolvedValue([{ id: "thr_direct1" }, { id: "thr_other" }]);
+  resolveMentions.mockResolvedValue([
+    { threadId: "thr_direct1", label: "DEMO-1 DEMO-1 Intake implementation [factory-create:0123456789abcdef0123456789abcdef]" },
+    { threadId: "thr_other", label: "Naming choices [design]" },
+  ]);
+  const slot = render(<WorkTree board={board()} project={null} lead={LEAD} pending={null} stale={false} now={Date.parse(fixture.checkedAt)} />);
+  const task = await slot.findByText("DEMO-1 · Intake implementation");
+  expect(slot.getByText("Naming choices [design]")).toBeTruthy();
+  expect(slot.container.innerHTML).not.toContain("factory-create:");
+  fireEvent.click(task);
+  expect(navigate.toThread).toHaveBeenCalledWith("thr_direct1");
+});

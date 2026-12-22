@@ -15,6 +15,16 @@ function thread(href: string | null) {
   return target && target.kind === "thread" ? target.threadId : null;
 }
 
+// Factory retries append a creation token, and bb may prefix a title
+// with the same task key it already contains. Keep thread IDs for the link.
+function sessionLabel(label: string): string {
+  return clip(label.trim()
+    .replace(/\s*\[factory-create:[0-9a-f]{32}\]$/i, "")
+    .replace(/^([A-Z][A-Z0-9]*-\d+)(?:\s+\1\b)+/, "$1")
+    .replace(/^([A-Z][A-Z0-9]*-\d+)\s+(?=[\p{L}\d])/u, "$1 · ")
+    .trim(), 120);
+}
+
 // The board lists unfinished assignments, including parked ones. Only bb can
 // tell us which of those threads are actually running a turn right now.
 function useRunning(lead: string, pending: boolean | null) {
@@ -47,7 +57,8 @@ function useRunning(lead: string, pending: boolean | null) {
           } catch { /* An unavailable relationship does not hide an active session. */ }
           try {
             for (const row of await sdk.threads.resolveMentions({ threadIds: ids, signal })) {
-              if (ids.includes(row.threadId) && row.label?.trim()) labels.set(row.threadId, clip(row.label.trim(), 120));
+              const label = sessionLabel(row.label ?? "");
+              if (ids.includes(row.threadId) && label) labels.set(row.threadId, label);
             }
           } catch { /* The board already supplies task and role labels. */ }
         }
