@@ -33,6 +33,7 @@ import { loopsFromLocation, projectFromLocation, projectName, projectSlice } fro
 import type { serverContract } from "@/lib/voice-contract";
 import { BoardHostContext } from "./board-link";
 import { useLeadConversation } from "./lead-conversation";
+import { WorkTree } from "./work-tree";
 import { LiveCall } from "./live-call";
 import { DecisionDeck } from "./decision-deck";
 import { Glyph } from "./glyphs";
@@ -258,7 +259,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
       <div className="lb-stage-behind" inert={drawerShown}>
       <header className="lb-hdr lb-stage-hdr">
         <div className="lb-stage-title">
-          <h2>Lead board</h2>
+          <h2>{page && <span className="lb-brand" aria-hidden="true"><i /><i /><i /></span>}Lead board</h2>
           {project !== null && activeProjectTitle ? (
             <button type="button" className="lb-back lb-stage-crumb" onClick={goHome}>
               <Glyph name="back" />
@@ -293,6 +294,8 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
       </header>
 
       <SoundHint />
+      {page && board && <WorkTree board={board} project={project} lead={config.leadThreadId}
+        pending={conversation.leadPending} stale={!!error || !!fresh?.stale} now={now} />}
 
       {error !== null ? (
         <div className="lb-banner lb-banner-error" role="alert">
@@ -352,7 +355,7 @@ function LoadedBoard({ config, view }: { config: ReadyConfig; view?: ViewControl
           <div className="lb-chat-controls">
             <div className="lb-compose-wrap" inert={drawerShown}>
               <LeadComposer voice={config.voice && !callActive} page={page} prompts={welcome}
-                onSend={page ? conversation.send : sendText} suggestion={suggestion}
+                onSend={page ? conversation.send : sendText} onPush={conversation.push} suggestion={suggestion}
                 clearSuggestion={() => setSuggestion(null)} />
             </div>
             {page && config.geminiLive && <div className="lb-call-wrap" inert={drawerShown && !callActive}>

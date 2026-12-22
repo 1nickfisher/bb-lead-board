@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LiveCall } from "./live-call";
+import { LiveCall, parseCallMessage } from "./live-call";
 
 const mock = vi.hoisted(() => ({
   rooms: [] as Array<{
@@ -64,7 +64,8 @@ describe("LiveCall", () => {
     expect(screen.getByText(/decision titles, project progress, and recent activity/)).toBeTruthy();
     expect((screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement).value).toBe("Sulafat");
     fireEvent.change(screen.getByRole("combobox", { name: "Voice" }), { target: { value: "Achernar" } });
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Let Gemini read decision titles/ }));
+    expect((screen.getByRole("checkbox", { name: /Allow voice actions for this call/ }) as HTMLInputElement).checked).toBe(false);
     expect(mock.call).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Start call" }));
     await waitFor(() => expect(mock.call).toHaveBeenCalledWith("startGeminiCall", { voice: "Achernar", boardContext: false }));
@@ -74,6 +75,55 @@ describe("LiveCall", () => {
     expect((screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement).value).toBe("Achernar");
     fireEvent.click(screen.getByRole("button", { name: "Start call" }));
     await waitFor(() => expect(mock.call).toHaveBeenLastCalledWith("startGeminiCall", { voice: "Achernar", boardContext: true }));
+  });
+  it("opts into actions for only one call, independently of board context", async () => {
+    render(<LiveCall onDraft={vi.fn()} onNavigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
+    expect(screen.getByText(/speech transcription/)).toBeTruthy();
+    expect(screen.getByText(/ask the Steward to assign tasks/)).toBeTruthy();
+    expect(screen.getByText(/spoken readback and a separate “confirm” plus 3 digits/)).toBeTruthy();
+    expect(screen.getByText(/cannot approve, merge, or deploy/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Let Gemini read decision titles/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Allow voice actions for this call/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
+    await waitFor(() => expect(mock.call).toHaveBeenCalledWith("startGeminiCall", { voice: "Sulafat", boardContext: false, actions: true }));
+    fireEvent.click(screen.getByRole("button", { name: "End call" }));
+    fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
+    expect((screen.getByRole("checkbox", { name: /Allow voice actions for this call/ }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("shows only verified ready action status with opt-in and clears it on end", async () => {
+    render(<LiveCall onDraft={vi.fn()} onNavigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Call the lead" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Allow voice actions for this call/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
+    await screen.findByText("Waiting for agent…");
+    const room = mock.rooms[0]!;
+    const action = packet({ type: "action", text: "Prepared task assignment" });
+    act(() => room.handlers.dataReceived(action, agent, 0, "factory.gemini.v1"));
+    expect(screen.queryByText("Prepared task assignment")).toBeNull();
+    act(() => room.handlers.dataReceived(packet({ type: "ready" }), agent, 0, "factory.gemini.v1"));
+    act(() => room.handlers.dataReceived(action, unknown, 0, "factory.gemini.v1"));
+    act(() => room.handlers.dataReceived(action, agent, 0, "other.topic"));
+    expect(screen.queryByText("Prepared task assignment")).toBeNull();
+    act(() => room.handlers.dataReceived(action, agent, 0, "factory.gemini.v1"));
+    expect(screen.getByText("Prepared task assignment").closest('[role="status"]')?.textContent).toContain("Voice action");
+    fireEvent.click(screen.getByRole("button", { name: "End call" }));
+    expect(screen.queryByText("Prepared task assignment")).toBeNull();
+    act(() => room.handlers.dataReceived(action, agent, 0, "factory.gemini.v1"));
+    expect(screen.queryByText("Prepared task assignment")).toBeNull();
+  });
+
+  it("ignores action packets without opt-in and rejects malformed action text", async () => {
+    expect(parseCallMessage(packet({ type: "action", text: " " }))).toBeNull();
+    expect(parseCallMessage(packet({ type: "action", text: "x".repeat(301) }))).toBeNull();
+    expect(parseCallMessage(packet({ type: "action", text: 123 }))).toBeNull();
+    expect(parseCallMessage(packet({ type: "action", text: " Ready " }))).toEqual({ type: "action", text: "Ready" });
+    render(<LiveCall onDraft={vi.fn()} onNavigate={vi.fn()} />);
+    const room = await start();
+    act(() => room.handlers.dataReceived(packet({ type: "ready" }), agent, 0, "factory.gemini.v1"));
+    act(() => room.handlers.dataReceived(packet({ type: "action", text: "Should not appear" }), agent, 0, "factory.gemini.v1"));
+    expect(screen.queryByText("Should not appear")).toBeNull();
   });
   it("requires consent and verified readiness before microphone capture", async () => {
     const onActiveChange = vi.fn();

@@ -130,6 +130,10 @@ describe("desktop LiveKit grant", () => {
     const selectedClaims = await new TokenVerifier("test", secret).verify(selected.token);
     expect(selectedClaims.roomConfig?.agents?.[0]?.metadata).toBe(JSON.stringify({ voice: "Kore", boardContext: true }));
     expect(selectedClaims.roomConfig?.metadata).toBe("");
+    const actionGrant = await host.experimental_call("startGeminiCall", { voice: "Kore", boardContext: false, actions: true }) as { token: string };
+    const actionClaims = await new TokenVerifier("test", secret).verify(actionGrant.token);
+    expect(actionClaims.roomConfig?.agents?.[0]?.metadata).toBe(JSON.stringify({ voice: "Kore", boardContext: false, actions: true }));
+    await expect(host.experimental_call("startGeminiCall", { actions: false } as never)).rejects.toThrow();
   });
   it("fails closed for a missing or unexpected LiveKit service", async () => {
     const host = await harness();

@@ -1505,6 +1505,19 @@ button.lb-gate:hover .lb-gate-name {
 .lb-composer-input::placeholder {
   color: var(--muted-foreground);
 }
+.lb-composer-push { white-space: nowrap; border-radius: 999px; }
+.lb-conversation-push {
+  justify-self: end;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: .72rem;
+  cursor: pointer;
+}
+.lb-conversation-push:disabled { opacity: .5; cursor: default; }
 .lb-corners {
   width: 100%;
   display: flex;

@@ -21,6 +21,7 @@ export function LeadComposer({
   clearSuggestion,
   prompts = false,
   onSend,
+  onPush,
 }: {
   voice: boolean;
   page?: boolean;
@@ -28,11 +29,13 @@ export function LeadComposer({
   clearSuggestion?(): void;
   prompts?: boolean;
   onSend(text: string): Promise<void>;
+  onPush?(text: string): Promise<"sent" | "queued">;
 }) {
   const id = useId();
   const [text, setText] = useState("");
   const relay = useRef(false);
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
 
   const editor = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -46,21 +49,25 @@ export function LeadComposer({
     setText((current) => appendText(current, value, "\n"));
     editor.current?.focus();
   };
-  const submit = async () => {
+  const submit = async (push = false) => {
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sendingRef.current || (push && !onPush)) return;
+    sendingRef.current = true;
     setSending(true);
     try {
-      await onSend(relay.current && !trimmed.startsWith("[voice relay]") ? "[voice relay] " + trimmed : trimmed);
+      const message = relay.current && !trimmed.startsWith("[voice relay]") ? "[voice relay] " + trimmed : trimmed;
+      const delivery = push ? await onPush!(message) : (await onSend(message), "sent");
       relay.current = false;
       // Dictation can add to the draft while the send is pending; clear only what was sent (TYP-9379).
       setText((current) =>
         current.trim().startsWith(trimmed) ? current.trim().slice(trimmed.length).trimStart() : current,
       );
-      if (!page) toast.success("Sent to the lead");
+      if (push) toast.success(delivery === "queued" ? "The message is still queued" : "Pushed to the lead");
+      else if (!page) toast.success("Sent to the lead");
     } catch (cause) {
-      toast.error(page ? "Delivery unconfirmed. Check the Lead thread before retrying." : `Not sent: ${cause instanceof Error ? cause.message : String(cause)}`);
+      toast.error(push || page ? "Delivery unconfirmed. Check the Lead thread before retrying." : `Not sent: ${cause instanceof Error ? cause.message : String(cause)}`);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -100,7 +107,7 @@ export function LeadComposer({
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          void submit();
+          void submit(!!onPush && (event.metaKey || event.ctrlKey));
         }}
       /> : <input
         id={id}
@@ -110,6 +117,12 @@ export function LeadComposer({
         disabled={sending}
         placeholder="Message the lead…"
         onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (onPush && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            void submit(true);
+          }
+        }}
       />}
       {voice ? (
         <HoldToTalkButton
@@ -122,6 +135,9 @@ export function LeadComposer({
       <Button type="submit" size="sm" variant="secondary" disabled={sending || text.trim().length === 0}>
         Send
       </Button>
+      {onPush && <Button type="button" size="sm" variant="outline" className="lb-composer-push"
+        disabled={sending || text.trim().length === 0}
+        onClick={() => void submit(true)}><span title="Steer the current turn (⌘/Ctrl + Enter)">Push now</span></Button>}
     </form>
     {prompts && !text && !suggestion && <div className="lb-prompts">
       <button type="button" onClick={() => insert("What needs me?")}>What needs me?</button>

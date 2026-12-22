@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useLeadConversation } from "./lead-conversation";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,15 +10,40 @@ const preview = (node: ReactNode) => new DOMParser().parseFromString(renderToSta
 const send = vi.fn();
 const timeline = vi.fn();
 const queue = vi.fn();
+const queueSend = vi.fn();
 const listeners = new Map<string, () => void>();
 let subscriptionFails = false;
-const sdk = { threads: { send, timeline, queuedMessages: { list: queue } }, subscribe: ({ event, callback }: { event: string; callback: () => void }) => { if (subscriptionFails) throw new Error("realtime unavailable"); listeners.set(event, callback); return () => listeners.delete(event); } };
+const sdk = { threads: { send, timeline, queuedMessages: { list: queue, send: queueSend } }, subscribe: ({ event, callback }: { event: string; callback: () => void }) => { if (subscriptionFails) throw new Error("realtime unavailable"); listeners.set(event, callback); return () => listeners.delete(event); } };
 vi.mock("@get-bb/plugin-sdk/app", () => ({ useSdk: () => sdk, experimental_usePluginId: () => "lead-board", useBbNavigate: () => ({ toThread: vi.fn() }) }));
 
 const user = (id: string, turnId: string, sourceSeqStart: number, text: string, initiator = "user") => ({ id, kind: "conversation", role: "user", text, turnId, sourceSeqStart, initiator, senderThreadId: null, systemMessageKind: "unlabeled", turnRequest: { kind: "message", status: "accepted" }, mentions: [] });
 const answer = (id: string, turnId: string, sourceSeqStart: number, text: string) => ({ id, kind: "conversation", role: "assistant", text, turnId, sourceSeqStart });
 
-beforeEach(() => { send.mockReset(); timeline.mockReset(); queue.mockReset(); listeners.clear(); subscriptionFails = false; queue.mockResolvedValue([]); });
+beforeEach(() => { send.mockReset(); timeline.mockReset(); queue.mockReset(); queueSend.mockReset(); listeners.clear(); subscriptionFails = false; queue.mockResolvedValue([]); });
+
+it("steers a new push while normal Send still queues if active", async () => {
+  timeline.mockResolvedValue({ rows: [] });
+  send.mockResolvedValue({ delivery: "sent", ok: true });
+  const { result } = renderHook(() => useLeadConversation("thr_lead1", true));
+  await act(async () => { await result.current.send("Normal"); });
+  await act(async () => { expect(await result.current.push("Immediate")).toBe("sent"); });
+  expect(send.mock.calls.map(([args]) => args.mode)).toEqual(["queue-if-active", "steer-if-active"]);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("promotes only the selected board queue row, without sending a second copy", async () => {
+  timeline.mockResolvedValue({ rows: [] });
+  const row = { id: "q-board", state: "queued", originPluginId: "lead-board", initiator: "user", senderThreadId: null, content: [{ type: "text", text: "Queued board request" }] };
+  queue.mockResolvedValue([row, { ...row, id: "q-other", originPluginId: "another" }]);
+  queueSend.mockResolvedValue({ delivery: "sent", ok: true });
+  function View() { const conversation = useLeadConversation("thr_lead1", true); return <>{conversation.timeline}</>; }
+  const slot = render(<View />);
+  await waitFor(() => expect(slot.getByText("Queued board request")).toBeTruthy());
+  fireEvent.click(slot.getByRole("button", { name: "Push now" }));
+  await waitFor(() => expect(queueSend).toHaveBeenCalledWith({ threadId: "thr_lead1", queuedMessageId: "q-board", mode: "steer" }));
+  expect(send).not.toHaveBeenCalled();
+  expect(queueSend).toHaveBeenCalledTimes(1);
+});
 
 it("does nothing while disabled", async () => {
   const { result } = renderHook(() => useLeadConversation("thr_lead1", false));

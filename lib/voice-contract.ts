@@ -35,6 +35,7 @@ const refreshOutput = z.union([
 export const geminiCallInput = z.object({
   voice: z.enum(GEMINI_VOICES).default(DEFAULT_GEMINI_VOICE),
   boardContext: z.boolean().default(false),
+  actions: z.literal(true).optional(),
 }).strict();
 export type GeminiCallInput = z.output<typeof geminiCallInput>;
 

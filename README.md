@@ -14,6 +14,24 @@ and its settings available for rollback. The full page is
 `lead-board-pilot`, enable `lead-board` and stop the dedicated worker.
 The mainline installation instructions below still refer to the original ID.
 
+## Lead conversation pilot
+
+The standalone view checks bb for running sessions every 12 seconds while
+visible. Each row opens its thread. Expand the session count for open, waiting
+and blocked board work. A project view limits workers to that project's board
+links. Session titles stay in the board UI.
+
+Enter sends a message and queues it if Lead is busy. **Push now** or
+Cmd/Ctrl+Enter steers the current turn. You can also push a queued message
+from this board by its queue ID. Check the full thread before retrying a
+message with an uncertain delivery status.
+
+**Allow voice actions for this call** enables assignment requests through
+Steward and individual or future worker model changes. Listen for the exact
+readback, then say “confirm” and the three digits. Each action needs a new
+code. The checkbox resets at the end of the call. Drafts and decisions keep
+their usual manual controls.
+
 ## Surfaces
 
 - **Thread side panel:** in the lead thread, open the right panel, choose

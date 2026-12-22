@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import fixture from "../fixtures/board-v2.json";
+import { parseBoard, type Board } from "../lib/board";
+import { WorkTree, workRows } from "./work-tree";
+
+const LEAD = "thr_lead1";
+const navigate = { toThread: vi.fn(), openUrl: vi.fn(() => true), experimental_openFilePreview: vi.fn() };
+const listRunning = vi.fn();
+const experimental_listAncestors = vi.fn();
+const resolveMentions = vi.fn();
+const sdk = { threads: { listRunning, experimental_listAncestors, resolveMentions } };
+vi.mock("@get-bb/plugin-sdk/app", () => ({ useSdk: () => sdk, useBbNavigate: () => navigate }));
+
+function board(): Board {
+  const parsed = parseBoard(JSON.stringify(fixture));
+  if (!parsed.ok) throw new Error(parsed.error);
+  return { ...parsed.board, inFlight: [
+    { project: "demo", items: [
+      { text: "DEMO-1: Intake running", state: "ok", link: "thread:thr_direct1" },
+      { text: "DEMO-1: Duplicate running", state: "ok", link: "thread:thr_direct1" },
+      { text: "DEMO-2: Approval needs a decision", state: "wait", link: "thread:thr_wait1" },
+      { text: "DEMO-3: Review blocked", state: "blocked", link: null },
+    ] },
+    { project: "factory", items: [{ text: "FACT-1: Build running", state: "ok", link: "thread:thr_factory1" }] },
+  ] };
+}
+
+function live(running: string[], descendants: string[] = [], labels: Record<string, string> = {}) {
+  return { running: new Set(running), descendants, labels: new Map(Object.entries(labels)) };
+}
+
+beforeEach(() => {
+  listRunning.mockReset().mockResolvedValue([]);
+  experimental_listAncestors.mockReset().mockResolvedValue({ threads: [{ threadId: "thr_direct1", ancestorIds: [] }] });
+  resolveMentions.mockReset().mockResolvedValue([]);
+  navigate.toThread.mockReset();
+});
+afterEach(cleanup);
+
+it("deduplicates board links, includes direct and nested running descendants, and shows other running workspace threads", () => {
+  const rows = workRows(board(), null, LEAD, live(
+    [LEAD, "thr_direct1", "thr_nested1", "thr_unrelated1"],
+    ["thr_direct1", "thr_nested1"],
+    { thr_direct1: "Intake implementation", thr_nested1: "Nested review" },
+  ));
+  expect(rows.filter(row => row.id === "thr_direct1")).toHaveLength(1);
+  expect(rows.find(row => row.id === "thr_direct1")).toMatchObject({ state: "working", text: "DEMO-1 · Intake implementation" });
+  expect(rows.find(row => row.id === "thr_nested1")).toMatchObject({ state: "working", project: "Lead", text: "Nested review" });
+  expect(rows.some(row => row.id === LEAD)).toBe(false);
+  expect(rows.find(row => row.id === "thr_unrelated1")).toMatchObject({ state: "working", project: "Workspace" });
+  expect(rows.filter(row => row.state === "working")).toHaveLength(3);
+});
+
+it("does not infer live activity from a stale or absent snapshot and scopes board rows to a project", () => {
+  const all = workRows(board(), null, LEAD, null);
+  expect(all.every(row => row.state !== "working")).toBe(true);
+  expect(all.find(row => row.id === "thr_direct1")?.state).toBe("open");
+  expect(all.find(row => row.id === "thr_wait1")?.state).toBe("waiting");
+  expect(all.some(row => row.state === "blocked")).toBe(true);
+  const scoped = workRows(board(), "demo", LEAD, live(["thr_direct1", "thr_factory1", "thr_nested1"], ["thr_nested1"]));
+  expect(scoped.some(row => row.id === "thr_factory1" || row.id === "thr_nested1")).toBe(false);
+  expect(scoped.find(row => row.id === "thr_direct1")?.project).toBe("Demo clinic");
+});
+
+it("shows only live workers inline, expands board states, and updates when the SDK changes", async () => {
+  listRunning.mockResolvedValueOnce([{ id: LEAD }, { id: "thr_direct1" }, { id: "thr_unrelated1" }]);
+  experimental_listAncestors.mockResolvedValue({ threads: [{ threadId: "thr_direct1", ancestorIds: [LEAD] }] });
+  resolveMentions.mockResolvedValue([{ threadId: "thr_direct1", label: "Intake implementation" }]);
+  const slot = render(<WorkTree board={board()} project={null} lead={LEAD} pending={null} stale={true} now={Date.parse(fixture.checkedAt)} />);
+  const section = slot.getByRole("region", { name: "Factory activity" });
+  await waitFor(() => expect(within(section).getByText("3 sessions running")).toBeTruthy());
+  expect(within(section).getByText("Lead working")).toBeTruthy();
+  await waitFor(() => expect(within(section).getByText("DEMO-1 · Intake implementation")).toBeTruthy());
+  expect(within(section).queryByText("FACT-1: Build")).toBeNull();
+  expect(within(section).queryByText(/Last board snapshot/)).toBeNull();
+  const toggle = within(section).getByRole("button", { name: /Lead working/ });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(within(section).getByText(/Last board snapshot/)).toBeTruthy();
+  expect(within(section).getByText("FACT-1: Build")).toBeTruthy();
+  listRunning.mockResolvedValue([]);
+  document.dispatchEvent(new Event("visibilitychange"));
+  slot.rerender(<WorkTree board={board()} project={null} lead={LEAD} pending={false} stale={false} now={Date.parse(fixture.checkedAt)} />);
+  await waitFor(() => expect(within(section).getByText("No active sessions")).toBeTruthy());
+  expect(within(section).getByText("Lead ready")).toBeTruthy();
+  expect(within(section).queryByText(/Last board snapshot/)).toBeNull();
+});
+
+it("keeps board assignments visible when live reads fail and opens a thread through BB navigation", async () => {
+  listRunning.mockRejectedValue(new Error("offline"));
+  const slot = render(<WorkTree board={board()} project="demo" lead={LEAD} pending={null} stale={true} now={Date.parse(fixture.checkedAt)} />);
+  const section = slot.getByRole("region", { name: "Factory activity" });
+  await waitFor(() => expect(within(section).getByText("Agent status unavailable")).toBeTruthy());
+  fireEvent.click(within(section).getByRole("button", { name: /Agent status unavailable/ }));
+  expect(within(section).getByText("DEMO-1: Intake")).toBeTruthy();
+  expect(within(section).queryByText("FACT-1: Build")).toBeNull();
+  fireEvent.click(within(section).getByRole("button", { name: "DEMO-1: Intake" }));
+  expect(navigate.toThread).toHaveBeenCalledWith("thr_direct1");
+});
+
+it("keeps every active session visible when labels need multiple batches", async () => {
+  listRunning.mockResolvedValue(Array.from({ length: 27 }, (_, i) => ({ id: "thr_session" + i })));
+  resolveMentions.mockImplementation(async ({threadIds}: {threadIds: string[]}) => threadIds.map(threadId => ({ threadId, label: "Task " + threadId.slice(11) })));
+  const slot = render(<WorkTree board={board()} project={null} lead={LEAD} pending={null} stale={false} now={Date.parse(fixture.checkedAt)} />);
+  await slot.findByText("27 sessions running");
+  const last = await slot.findByText("Task 26");
+  expect(resolveMentions).toHaveBeenCalledTimes(2);
+  expect(slot.container.querySelectorAll(".lb-work-nodes i")).toHaveLength(27);
+  fireEvent.click(last);
+  expect(navigate.toThread).toHaveBeenCalledWith("thr_session26");
+});

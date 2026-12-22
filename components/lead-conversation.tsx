@@ -5,6 +5,7 @@ import "./lead-conversation.css";
 type Chat = { id: string; kind: "conversation"; role: "user" | "assistant"; text: string; turnId: string | null; sourceSeqStart: number; initiator?: string; senderThreadId?: string | null; systemMessageKind?: string; mentions?: { resource?: { kind?: string } }[]; turnRequest?: { kind?: string; status?: string } | null };
 type Turn = { kind: "turn"; turnId: string; status: string; children?: unknown[] | null };
 type Receipt = { key: number; text: string; state: "sending" | "queued" | "retrying" | "failed" | "sent" | "uncertain" | "resolved"; queuedId?: string; afterSeq: number; resolvedRowId?: string };
+type BoardQueueRow = { id: string; state: string; text: string };
 const LIMIT = 12;
 // Timeline conversation rows do not expose dispatch origin. CLI tells can look like
 // ordinary user messages, so recognize only known generated message envelopes.
@@ -81,14 +82,18 @@ function reconcileReceipts(receipts: Receipt[], users: Chat[]): Receipt[] {
 }
 
 /** Compact thread preview and send path for the global composer. */
-export function useLeadConversation(threadId: string, enabled: boolean): { send: (text: string) => Promise<void>; timeline: ReactNode; hasMessages: boolean } {
+export function useLeadConversation(threadId: string, enabled: boolean): { send: (text: string) => Promise<void>; push: (text: string) => Promise<"sent" | "queued">; timeline: ReactNode; leadPending: boolean | null; hasMessages: boolean } {
   const sdk = useSdk();
   const pluginId = experimental_usePluginId();
   const navigate = useBbNavigate();
   const [rows, setRows] = useState<unknown[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [error, setError] = useState(false);
-  const [pluginQueueRows, setPluginQueueRows] = useState<{ id: string; state: string }[]>([]);
+  const [pluginQueueRows, setPluginQueueRows] = useState<BoardQueueRow[]>([]);
+  const [pushingQueueIds, setPushingQueueIds] = useState<Set<string>>(new Set());
+  const [queuePushError, setQueuePushError] = useState<string | null>(null);
+  const pushingRef = useRef(new Set<string>());
+  const promotedRef = useRef(new Set<string>());
   const refreshRef = useRef<() => void>(() => {});
   const generation = useRef(0);
   const counter = useRef(0);
@@ -98,6 +103,7 @@ export function useLeadConversation(threadId: string, enabled: boolean): { send:
   useEffect(() => {
     if (!enabled || !threadId) { setRows([]); setReceipts([]); setError(false); setPluginQueueRows([]); return; }
     const current = ++generation.current;
+    promotedRef.current.clear();
     setRows([]);
     setReceipts([]);
     setError(false);
@@ -121,7 +127,8 @@ export function useLeadConversation(threadId: string, enabled: boolean): { send:
               const list = await sdk.threads.queuedMessages.list({ threadId });
               if (!disposed && current === generation.current) {
                 const byId = new Map(list.map((item) => [item.id, item]));
-                setPluginQueueRows(list.filter((item) => item.originPluginId === pluginId && item.initiator === "user").map((item) => ({ id: item.id, state: item.state })));
+                setPluginQueueRows(list.filter((item) => item.originPluginId === pluginId && item.initiator === "user" && item.senderThreadId == null && !promotedRef.current.has(item.id))
+                  .map((item) => ({ id: item.id, state: item.state, text: item.content?.filter((part) => part.type === "text").map((part) => part.text).join("\n") ?? "" })));
                 setReceipts((prev) => prev.map((item) => {
                   if (!item.queuedId || item.state === "resolved") return item;
                   const row = byId.get(item.queuedId);
@@ -153,21 +160,53 @@ export function useLeadConversation(threadId: string, enabled: boolean): { send:
     return () => { disposed = true; generation.current++; refreshRef.current = () => {}; unsubscribe(); reconnect(); };
   }, [sdk, threadId, enabled, pluginId]);
 
-  const send = useCallback(async (text: string) => {
-    if (!enabled || !threadId) throw new Error("Lead conversation is unavailable");
+  const dispatch = useCallback(async (text: string, push: boolean): Promise<"sent" | "queued"> => {
+    if ((!enabled && !push) || !threadId) throw new Error("Lead conversation is unavailable");
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) throw new Error("Message is empty");
     const key = ++counter.current;
     const afterSeq = latestSequence(rowsRef.current);
     setReceipts((prev) => [...prev, { key, text: trimmed, state: "sending" as const, afterSeq }].slice(-LIMIT));
     try {
-      const result = await sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", text: trimmed, mentions: [] }] });
+      const result = await sdk.threads.send({ threadId, mode: push ? "steer-if-active" : "queue-if-active", input: [{ type: "text", text: trimmed, mentions: [] }] });
       if (result.delivery !== "queued" && result.delivery !== "sent") throw new Error("Unexpected send response");
       setReceipts((prev) => prev.map((item) => item.key === key && item.state !== "resolved" && item.state !== "failed" && item.state !== "retrying" ? { ...item, state: result.delivery === "queued" ? "queued" : "sent", queuedId: result.delivery === "queued" ? result.queuedMessage.id : undefined } : item));
       refreshRef.current();
+      return result.delivery;
     } catch (cause) {
       setReceipts((prev) => prev.map((item) => item.key === key && item.state !== "resolved" ? { ...item, state: "uncertain" } : item));
       throw cause;
+    }
+  }, [sdk, threadId, enabled]);
+  const send = useCallback(async (text: string) => { await dispatch(text, false); }, [dispatch]);
+  const push = useCallback((text: string) => dispatch(text, true), [dispatch]);
+
+  const pushQueued = useCallback(async (queuedMessageId: string) => {
+    if (!enabled || !threadId || pushingRef.current.has(queuedMessageId) || promotedRef.current.has(queuedMessageId)) return;
+    pushingRef.current.add(queuedMessageId);
+    setPushingQueueIds(new Set(pushingRef.current));
+    setQueuePushError(null);
+    let attempted = false;
+    try {
+      // Recheck ownership and state immediately before promoting the exact row.
+      const rows = await sdk.threads.queuedMessages.list({ threadId });
+      const row = rows.find((item) => item.id === queuedMessageId && item.originPluginId === pluginId && item.initiator === "user" && item.senderThreadId == null && item.state === "queued");
+      if (!row) throw new Error("This board message is no longer queued. Check the Lead thread.");
+      attempted = true;
+      const result = await sdk.threads.queuedMessages.send({ threadId, queuedMessageId, mode: "steer" });
+      if (result.delivery !== "sent" && result.delivery !== "queued") throw new Error("Unexpected push response");
+      if (result.delivery === "sent") {
+        promotedRef.current.add(queuedMessageId);
+        setPluginQueueRows((prev) => prev.filter((item) => item.id !== queuedMessageId));
+        setReceipts((prev) => prev.map((item) => item.queuedId === queuedMessageId ? { ...item, state: "sent" } : item));
+      }
+      refreshRef.current();
+    } catch (cause) {
+      setQueuePushError(attempted ? "Push unconfirmed. Check the Lead thread before retrying." : cause instanceof Error ? cause.message : "Cannot push this message. Check the Lead thread.");
+      if (attempted) setReceipts((prev) => prev.map((item) => item.queuedId === queuedMessageId ? { ...item, state: "uncertain" } : item));
+    } finally {
+      pushingRef.current.delete(queuedMessageId);
+      setPushingQueueIds(new Set(pushingRef.current));
     }
   }, [sdk, threadId, enabled, pluginId]);
 
@@ -181,11 +220,15 @@ export function useLeadConversation(threadId: string, enabled: boolean): { send:
   const needsThread = error || entries.some((entry) => !entry.answer) || pluginQueued > 0 || pluginFailed > 0 || pending.some((item) => item.state === "uncertain" || item.state === "resolved" || item.state === "failed");
   const timeline = <section className="lb-conversation" aria-label="Recent conversation">
     {entries.map((entry) => <div className="lb-conversation-pair" key={entry.id}><p className="lb-conversation-user">{entry.user}</p>{entry.answer ? <p className="lb-conversation-answer">{entry.answer}</p> : null}</div>)}
-    {pending.map((item) => <div className="lb-conversation-pair" key={`receipt-${item.key}`}><p className="lb-conversation-user">{item.text}</p><p className="lb-conversation-state">{item.state === "sending" ? "Sending…" : item.state === "queued" ? "Queued for the lead" : item.state === "retrying" ? "Queue retrying · open thread for details" : item.state === "failed" ? "Queue failed · open thread for details" : item.state === "sent" ? "Sent · reply pending" : item.state === "resolved" ? "Sent · conversation in full thread" : "Delivery unconfirmed · check thread before retrying"}</p></div>)}
-    {pluginQueued > 0 && <p className="lb-conversation-state">{pluginQueued} queued from this board · Open thread for details</p>}
+    {pending.map((item) => <div className="lb-conversation-pair" key={`receipt-${item.key}`}><p className="lb-conversation-user">{item.text}</p><p className="lb-conversation-state">{item.state === "sending" ? "Sending…" : item.state === "queued" ? "Queued for the lead" : item.state === "retrying" ? "Queue retrying · open thread for details" : item.state === "failed" ? "Queue failed · open thread for details" : item.state === "sent" ? "Sent · reply pending" : item.state === "resolved" ? "Sent · conversation in full thread" : "Delivery unconfirmed · check thread before retrying"}</p>{item.queuedId && item.state === "queued" && pluginQueueRows.some((row) => row.id === item.queuedId && row.state === "queued") && <button className="lb-conversation-push" type="button" disabled={pushingQueueIds.has(item.queuedId)} onClick={() => void pushQueued(item.queuedId!)}>{pushingQueueIds.has(item.queuedId) ? "Pushing…" : "Push now"}</button>}</div>)}
+    {otherPluginQueue.filter((row) => row.state === "queued").map((row) => <div className="lb-conversation-pair" key={`queue-${row.id}`}><p className="lb-conversation-user">{row.text || "Board message"}</p><p className="lb-conversation-state">Queued from this board</p><button className="lb-conversation-push" type="button" disabled={pushingQueueIds.has(row.id)} onClick={() => void pushQueued(row.id)}>{pushingQueueIds.has(row.id) ? "Pushing…" : "Push now"}</button></div>)}
+    {pluginQueued > 0 && !otherPluginQueue.some((row) => row.state === "queued") && <p className="lb-conversation-state">{pluginQueued} queued from this board · Open thread for details</p>}
     {pluginFailed > 0 && <p className="lb-conversation-error" role="status">{pluginFailed} queue item failed on this board · Open thread for details</p>}
+    {queuePushError && <p className="lb-conversation-error" role="status">{queuePushError}</p>}
     {error && <p className="lb-conversation-error" role="status">Conversation preview unavailable.</p>}
     {needsThread && <button className="lb-conversation-open" type="button" onClick={() => navigate.toThread(threadId)}>Open full Lead thread</button>}
   </section>;
-  return { send, timeline, hasMessages: entries.length > 0 || pending.length > 0 || pluginQueued > 0 || pluginFailed > 0 || error };
+  const lastTurn = rows.filter((row): row is Turn => !!row && (row as Turn).kind === "turn").at(-1);
+  const leadPending = !error && lastTurn?.status === "pending" ? true : null;
+  return { send, push, timeline, leadPending, hasMessages: entries.length > 0 || pending.length > 0 || pluginQueued > 0 || pluginFailed > 0 || error };
 }

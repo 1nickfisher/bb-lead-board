@@ -36,6 +36,7 @@ function verifiedAgent(participant: RemoteParticipant | undefined): participant 
 export function parseCallMessage(payload: Uint8Array):
   | { type: "ready" }
   | { type: "draft"; text: string }
+  | { type: "action"; text: string }
   | { type: "navigate"; target: Target }
   | { type: "error" }
   | null {
@@ -47,6 +48,10 @@ export function parseCallMessage(payload: Uint8Array):
     if (value.type === "draft" && "text" in value && typeof value.text === "string") {
       const text = value.text.trim();
       return text.length > 0 && text.length <= 2000 ? { type: "draft", text } : null;
+    }
+    if (value.type === "action" && "text" in value && typeof value.text === "string") {
+      const text = value.text.trim();
+      return text.length > 0 && text.length <= 300 ? { type: "action", text } : null;
     }
     if (value.type === "navigate" && "target" in value && NAV_TARGETS.includes(value.target as Target)) {
       return { type: "navigate", target: value.target as Target };
@@ -67,6 +72,8 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
   const [agentSpeaking, setAgentSpeaking] = useState(false);
   const [voice, setVoice] = useState<GeminiVoice>(savedVoice);
   const [boardContext, setBoardContext] = useState(true);
+  const [actions, setActions] = useState(false);
+  const [actionStatus, setActionStatus] = useState("");
   const roomRef = useRef<Room | null>(null);
   const runRef = useRef(0);
   const deadlineRef = useRef(0);
@@ -94,6 +101,8 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
     setMuted(false);
     setAudioBlocked(false);
     setAgentSpeaking(false);
+    setActions(false);
+    setActionStatus("");
     setError(message);
     setState(next);
   }, []);
@@ -122,7 +131,7 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
       if (left === 0) stop("idle");
     }, 1000);
     try {
-      const result = await rpc.call("startGeminiCall", { voice, boardContext });
+      const result = await rpc.call("startGeminiCall", { voice, boardContext, ...(actions ? { actions: true as const } : {}) });
       if (run !== runRef.current) return;
       if (!result.ok) throw new Error(result.reason);
       const room = new Room({ adaptiveStream: true, dynacast: true });
@@ -170,6 +179,8 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
           return;
         } else if (message.type === "draft") {
           callbacks.current.onDraft(message.text);
+        } else if (message.type === "action" && actions) {
+          setActionStatus(message.text);
         } else if (message.type === "navigate") {
           callbacks.current.onNavigate(message.target);
         }
@@ -233,7 +244,7 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
   return (
     <div className="lb-live-call" data-active={active} aria-label="Live call">
       {state === "idle" || state === "error" ? (
-        <Button type="button" size="sm" variant="outline" onClick={() => setState("consent")} aria-label="Call the lead">
+        <Button type="button" size="sm" variant="outline" onClick={() => { setActions(false); setActionStatus(""); setState("consent"); }} aria-label="Call the lead">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="16" height="16"><path d="M21 16.5v3a2 2 0 0 1-2.2 2A18 18 0 0 1 2.5 5.2 2 2 0 0 1 4.5 3h3a2 2 0 0 1 2 1.7l.5 2.8a2 2 0 0 1-.6 1.8L7.6 11a14 14 0 0 0 5.4 5.4l1.7-1.8a2 2 0 0 1 1.8-.6l2.8.5a2 2 0 0 1 1.7 2Z" /></svg>
           Call
         </Button>
@@ -241,14 +252,17 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
       {state === "consent" ? (
         <div className="lb-live-consent" role="dialog" aria-label="Start a live call">
           <strong>Call the lead</strong>
-          <p>Your microphone audio goes through LiveKit to Google Gemini 4 Live. Gemini receives board item counts during the call. It can navigate the board and suggest drafts. Only you can send or approve work. Calls may incur charges and end after 15 minutes.</p>
+          <p>Your microphone audio goes through LiveKit to Google Gemini 4 Live. The call uses speech transcription. Gemini receives board item counts during the call. It can navigate the board and suggest drafts. Calls may incur charges and end after 15 minutes.</p>
           <label className="lb-live-field">Voice
             <select aria-label="Voice" value={voice} onChange={(event) => chooseVoice(event.target.value)}>
               {GEMINI_VOICES.map((option) => <option key={option} value={option}>{option} · {VOICE_QUALITY[option]}</option>)}
             </select>
           </label>
           <label className="lb-live-context"><input type="checkbox" checked={boardContext} onChange={(event) => setBoardContext(event.target.checked)} /> Let Gemini read decision titles, project progress, and recent activity through LiveKit during this call.</label>
-          <div className="lb-live-actions"><Button type="button" size="sm" onClick={() => void start()}>Start call</Button><Button type="button" size="sm" variant="ghost" onClick={() => setState("idle")}>Cancel</Button></div>
+          <label className="lb-live-context lb-live-action-consent"><input type="checkbox" checked={actions} onChange={(event) => setActions(event.target.checked)} />
+            <span><strong>Allow voice actions for this call</strong><span> Gemini can ask the Steward to assign tasks, switch an agent’s model or set a preferred model for future workers. Each action requires a spoken readback and a separate “confirm” plus 3 digits. Actions may start billable work. Voice actions cannot approve, merge, or deploy.</span></span>
+          </label>
+          <div className="lb-live-actions"><Button type="button" size="sm" onClick={() => void start()}>Start call</Button><Button type="button" size="sm" variant="ghost" onClick={() => { setActions(false); setState("idle"); }}>Cancel</Button></div>
         </div>
       ) : null}
       {active ? (
@@ -261,6 +275,7 @@ export function LiveCall({ onDraft, onNavigate, onActiveChange }: LiveCallProps)
         </div>
       ) : null}
       {audioBlocked && active ? <Button type="button" size="sm" variant="outline" onClick={resumeAudio}>Play call audio</Button> : null}
+      {state === "live" && actions && actionStatus ? <p className="lb-live-action-status" role="status" aria-live="polite"><strong>Voice action</strong><span>{actionStatus}</span></p> : null}
       {state === "error" ? <p className="lb-live-error" role="alert">{error}</p> : null}
       <audio ref={audioRef} autoPlay playsInline />
     </div>

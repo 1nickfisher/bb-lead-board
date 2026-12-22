@@ -168,4 +168,14 @@ describe("Gemini Live pilot", () => {
     await expect(harness.behavior.callRpc("startGeminiCall", { voice: "Puck", boardContext: true, board: { secret: "no" } })).rejects.toThrow();
     expect(callHostRpc).toHaveBeenCalledTimes(1);
   });
+  it("forwards actions:true only after explicit opt-in and rejects false or unrelated input", async () => {
+    const response = { ok: false, reason: "fixture" };
+    const { harness, callHostRpc } = await serve(settings, () => response);
+    expect(await harness.behavior.callRpc("startGeminiCall", { boardContext: false, actions: true })).toEqual(response);
+    expect(callHostRpc).toHaveBeenCalledWith(expect.objectContaining({ method: "startGeminiCall", input: { voice: "Sulafat", boardContext: false, actions: true } }));
+    await expect(harness.behavior.callRpc("startGeminiCall", { actions: false })).rejects.toThrow();
+    await expect(harness.behavior.callRpc("startGeminiCall", { actions: "true" })).rejects.toThrow();
+    await expect(harness.behavior.callRpc("startGeminiCall", { actions: true, task: "untrusted" })).rejects.toThrow();
+    expect(callHostRpc).toHaveBeenCalledTimes(1);
+  });
 });

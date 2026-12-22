@@ -10,7 +10,7 @@ const unavailable = { ok: false, reason: "LiveKit Cloud is not configured on the
 
 export async function startGeminiCall(input: GeminiCallInput): Promise<GeminiCallResult> {
   try {
-    const { voice, boardContext } = geminiCallInput.parse(input);
+    const { voice, boardContext, actions } = geminiCallInput.parse(input);
     const env = parseEnvFile(await readFile(envFilePath(), "utf8"));
     const { LIVEKIT_URL: url, LIVEKIT_API_KEY: key, LIVEKIT_API_SECRET: secret } = env;
     if (!key || !secret || !url || !/^wss:\/\/[a-z0-9-]+\.livekit\.cloud\/?$/i.test(url)) return unavailable;
@@ -22,7 +22,7 @@ export async function startGeminiCall(input: GeminiCallInput): Promise<GeminiCal
     });
     grant.roomConfig = new RoomConfiguration({
       maxParticipants: 2, emptyTimeout: 60, departureTimeout: 10,
-      agents: [new RoomAgentDispatch({ agentName: "factory-gemini", metadata: JSON.stringify({ voice, boardContext }) })],
+      agents: [new RoomAgentDispatch({ agentName: "factory-gemini", metadata: JSON.stringify({ voice, boardContext, ...(actions === true ? { actions: true } : {}) }) })],
     });
     return { ok: true, url, room, token: await grant.toJwt() };
   } catch {

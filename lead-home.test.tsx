@@ -30,6 +30,50 @@ it("preserves typed text, requires explicit insertion and tags a voice draft eve
   expect(send).toHaveBeenCalledWith("[voice relay] Edited");
 });
 
+it("keeps Send queued by default and pushes only on the distinct action or shortcut", async () => {
+  const send = vi.fn(async () => {});
+  const push = vi.fn(async () => "sent" as const);
+  const slot = render(<LeadComposer page voice={false} onSend={send} onPush={push} />);
+  const input = slot.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "First" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(send).toHaveBeenCalledWith("First"));
+  expect(push).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "Urgent" } });
+  fireEvent.click(slot.getByRole("button", { name: "Push now" }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("Urgent"));
+  expect(send).toHaveBeenCalledTimes(1);
+  fireEvent.change(input, { target: { value: "Shortcut" } });
+  fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+  await waitFor(() => expect(push).toHaveBeenCalledWith("Shortcut"));
+});
+
+it("keeps the draft and blocks a second send while a push is pending", async () => {
+  let finish!: (delivery: "sent" | "queued") => void;
+  const push = vi.fn(() => new Promise<"sent" | "queued">((resolve) => { finish = resolve; }));
+  const send = vi.fn(async () => {});
+  const slot = render(<LeadComposer page voice={false} onSend={send} onPush={push} />);
+  const input = slot.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "Keep me" } });
+  fireEvent.click(slot.getByRole("button", { name: "Push now" }));
+  fireEvent.submit(slot.getByTestId("lead-composer"));
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+  expect(input.value).toBe("Keep me");
+  finish("queued");
+  await waitFor(() => expect(input.value).toBe(""));
+});
+
+it("retains a draft after an unconfirmed push", async () => {
+  const push = vi.fn(async () => { throw new Error("connection lost"); });
+  const slot = render(<LeadComposer page voice={false} onSend={vi.fn()} onPush={push} />);
+  const input = slot.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "Retry only after checking" } });
+  fireEvent.click(slot.getByRole("button", { name: "Push now" }));
+  await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+  expect(input.value).toBe("Retry only after checking");
+});
+
 it("leaves restored threads, projects, deep links and intervening navigation alone", async () => {
   const { bareHome } = await import("./app");
   const home = "https://bb.test/";
